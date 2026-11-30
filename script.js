@@ -576,10 +576,18 @@ function cerrarSesion() {
 async function recargarDatos() {
   if (!appState.supervisor) return
   try {
-    // Vaciar la caché en memoria para garantizar datos 100% actualizados desde Sheets
+    // 1. Vaciar exhaustivamente la caché y estados en memoria para garantizar datos 100% frescos desde Sheets
     appState.cacheReporteSemanal = {}
+    appState.practicantesReporteSemana = null
+    appState.registrosAuditoria = []
+    appState.auditoriaCargada = false
     appState.historicoCompletoCargado = false
+    appState.historicoCompletoCargando = false
+    appState.precargaEnCurso = false
+    appState.pendienteAnular = null
+    appState.pendienteIncidencia = null
 
+    // 2. Consultar Sheets de forma limpia
     const res = await llamarAppsScript(
       {
         accion: 'recargar',
@@ -592,7 +600,7 @@ async function recargarDatos() {
     appState.feriado = res.feriado || { esFeriado: false }
     if (res.supervisor) {
       appState.supervisor = res.supervisor
-      localStorage.setItem(STORAGE_KEY_SESION, JSON.stringify(res.supervisor))
+      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.supervisor))
     }
     if (res.supervisores && Array.isArray(res.supervisores)) {
       appState.supervisoresDisponibles = res.supervisores
@@ -613,10 +621,28 @@ async function recargarDatos() {
     }
     configurarInterfazSegunRol()
     poblarSelectorSemanas()
-    cambiarTab(appState.tabActual || (appState.esAdmin ? 'resumen' : 'hoy'))
-    mostrarToast('Datos actualizados.', 'success')
 
-    // Disparar precarga silenciosa de las últimas 12 semanas
+    // 3. Re-renderizado reactivo según el tab activo
+    const tabDestino =
+      appState.tabActual || (appState.esAdmin ? 'resumen' : 'hoy')
+    if (
+      tabDestino === 'reporte' &&
+      appState.semanaSeleccionadaLunes &&
+      semActual &&
+      appState.semanaSeleccionadaLunes !== semActual.lunes
+    ) {
+      // Si el usuario estaba visualizando una semana anterior específica, recargar esa semana desde Sheets
+      await seleccionarSemana(appState.semanaSeleccionadaLunes)
+    } else {
+      if (tabDestino === 'reporte') {
+        appState.practicantesReporteSemana = res.practicantes || []
+      }
+      cambiarTab(tabDestino)
+    }
+
+    mostrarToast('Datos sincronizados con éxito.', 'success')
+
+    // 4. Disparar precarga silenciosa de las últimas 12 semanas en segundo plano
     iniciarPrecargaSemanasRecientes()
   } catch (err) {
     mostrarToast(err.message || 'Error al sincronizar con Sheets', 'error')
