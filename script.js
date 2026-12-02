@@ -21,6 +21,7 @@ let appState = {
   forzarFeriado: false,
   pendienteAnular: null,
   pendienteIncidencia: null,
+  borradoresMarcacion: {},
   semanasDisponibles: [],
   semanaSeleccionadaLunes: null,
   practicantesReporteSemana: null,
@@ -526,6 +527,7 @@ async function iniciarSesion(e) {
     appState.filtroTextoPracticante = ''
     appState.registrosAuditoria = []
     appState.auditoriaCargada = false
+    appState.borradoresMarcacion = {}
     appState.tabActual = appState.esAdmin ? 'resumen' : 'hoy'
 
     localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.supervisor))
@@ -564,6 +566,7 @@ function cerrarSesion() {
   appState.cacheReporteSemanal = {}
   appState.precargaEnCurso = false
   appState.historicoCompletoCargado = false
+  appState.borradoresMarcacion = {}
   localStorage.removeItem(STORAGE_KEY_USER)
   configurarInterfazSegunRol()
   mostrarLogin()
@@ -969,7 +972,87 @@ function actualizarMinutosEnVivo() {
     })
   })
 
-  if (huboCambios) renderizarTodo()
+  if (huboCambios) {
+    if (
+      appState.tabActual === 'hoy' ||
+      (appState.tabActual !== 'resumen' &&
+        appState.tabActual !== 'calendario' &&
+        appState.tabActual !== 'reporte')
+    ) {
+      actualizarContadoresEnVivoPanelHoy()
+    } else {
+      renderizarTodo()
+    }
+  }
+}
+
+function actualizarContadoresEnVivoPanelHoy() {
+  if (!appState.practicantes || !Array.isArray(appState.practicantes)) return
+
+  appState.practicantes.forEach((p, idx) => {
+    if (!(p.entrada && !p.salida)) return
+
+    const elTranscurridos = document.getElementById(`live-transcurridos-${idx}`)
+    const elRestante = document.getElementById(`live-restante-${idx}`)
+    if (!elTranscurridos && !elRestante) return
+
+    const metaDiariaMin = p.metaDiariaMinutos || 240
+    const minutosActuales = p.minutosHoy || 0
+    const faltaMin = Math.max(0, metaDiariaMin - minutosActuales)
+    const cumplido = minutosActuales >= metaDiariaMin
+
+    if (elTranscurridos) {
+      elTranscurridos.textContent = `⏱ Lleva transcurridos: ${formatearMinutos(minutosActuales)}`
+    }
+    if (elRestante) {
+      elRestante.textContent = cumplido
+        ? '¡Meta 4h cumplida!'
+        : `Faltan ${formatearMinutos(faltaMin)}`
+    }
+  })
+}
+
+function obtenerClaveBorradorMarcacion(p, tipo) {
+  const base =
+    (p && (p.idPracticante || p.usuario || p.nombre)) || 'desconocido'
+  return `${String(base).trim().toLowerCase()}__${String(tipo || '').toUpperCase()}`
+}
+
+function obtenerBorradorMarcacion(p, tipo) {
+  if (!appState.borradoresMarcacion) appState.borradoresMarcacion = {}
+  const clave = obtenerClaveBorradorMarcacion(p, tipo)
+  return appState.borradoresMarcacion[clave] || null
+}
+
+function guardarBorradorMarcacion(p, tipo, parcial) {
+  if (!appState.borradoresMarcacion) appState.borradoresMarcacion = {}
+  const clave = obtenerClaveBorradorMarcacion(p, tipo)
+  const actual = appState.borradoresMarcacion[clave] || {
+    observacion: '',
+    usarHoraOficial: false,
+  }
+  const actualizado = {
+    observacion:
+      parcial.observacion !== undefined
+        ? parcial.observacion
+        : actual.observacion,
+    usarHoraOficial:
+      parcial.usarHoraOficial !== undefined
+        ? !!parcial.usarHoraOficial
+        : actual.usarHoraOficial,
+  }
+
+  if (!actualizado.observacion && !actualizado.usarHoraOficial) {
+    delete appState.borradoresMarcacion[clave]
+  } else {
+    appState.borradoresMarcacion[clave] = actualizado
+  }
+}
+
+function limpiarBorradorMarcacion(p, tipo) {
+  if (!appState.borradoresMarcacion) return
+  const clave = obtenerClaveBorradorMarcacion(p, tipo)
+  delete appState.borradoresMarcacion[clave]
 }
 
 // ==========================================================
@@ -1304,8 +1387,8 @@ function renderizarPanelHoy() {
       statusRowHtml = `
             <div class="card-today-status in-office">
               <div class="status-primary-line">
-                <span>⏱ Lleva transcurridos: ${formatearMinutos(p.minutosHoy)}</span>
-                <span style="font-size: 0.74rem;">${cumplido ? '¡Meta 4h cumplida!' : `Faltan ${formatearMinutos(faltaMin)}`}</span>
+                <span id="live-transcurridos-${idx}">⏱ Lleva transcurridos: ${formatearMinutos(p.minutosHoy)}</span>
+                <span id="live-restante-${idx}" style="font-size: 0.74rem;">${cumplido ? '¡Meta 4h cumplida!' : `Faltan ${formatearMinutos(faltaMin)}`}</span>
               </div>
               <div class="status-sub-line">
                 Entrada registrada a las ${p.entrada.hora} (Meta: ${formatearMinutos(metaDiariaMin)})
@@ -1497,6 +1580,44 @@ function renderizarPanelHoy() {
           `
 
     contenedor.appendChild(card)
+
+    // Restaurar y sincronizar borradores de observación y checkbox "A horario"
+    if (!tieneSalida && !tieneIncidencia) {
+      const tipoAccionCard = tieneEntrada ? 'SALIDA' : 'ENTRADA'
+      const obsInput = card.querySelector(
+        tipoAccionCard === 'SALIDA'
+          ? `#obs-salida-${idx}`
+          : `#obs-entrada-${idx}`,
+      )
+      const chkInput = card.querySelector(
+        tipoAccionCard === 'SALIDA'
+          ? `#chk-salida-${idx}`
+          : `#chk-entrada-${idx}`,
+      )
+      const borrador = obtenerBorradorMarcacion(p, tipoAccionCard)
+
+      if (obsInput) {
+        if (borrador && borrador.observacion) {
+          obsInput.value = borrador.observacion
+        }
+        obsInput.addEventListener('input', () => {
+          guardarBorradorMarcacion(p, tipoAccionCard, {
+            observacion: obsInput.value,
+          })
+        })
+      }
+
+      if (chkInput) {
+        if (borrador && borrador.usarHoraOficial) {
+          chkInput.checked = true
+        }
+        chkInput.addEventListener('change', () => {
+          guardarBorradorMarcacion(p, tipoAccionCard, {
+            usarHoraOficial: chkInput.checked,
+          })
+        })
+      }
+    }
   })
 }
 
@@ -4853,11 +4974,19 @@ async function ejecutarMarcacion(idPracticante, tipo, idx) {
   const checkbox = document.getElementById(chkId)
   const obsInput = document.getElementById(obsId)
 
-  const usarHoraOficial = checkbox ? checkbox.checked : false
-  const observacion = obsInput ? obsInput.value.trim() : ''
-
   const practicante = appState.practicantes[idx]
   if (!practicante) return
+
+  const borradorPrevio = obtenerBorradorMarcacion(practicante, tipo)
+  const usarHoraOficial = checkbox
+    ? checkbox.checked
+    : !!(borradorPrevio && borradorPrevio.usarHoraOficial)
+  const observacionCruda = obsInput
+    ? obsInput.value
+    : borradorPrevio
+      ? borradorPrevio.observacion
+      : ''
+  const observacion = String(observacionCruda || '').trim()
 
   const estadoAnterior = JSON.parse(JSON.stringify(practicante))
 
@@ -4916,6 +5045,7 @@ async function ejecutarMarcacion(idPracticante, tipo, idx) {
     }
   }
 
+  limpiarBorradorMarcacion(practicante, tipo)
   renderizarTodo()
   setSyncStatus('syncing', 'Guardando...')
 
@@ -4950,6 +5080,10 @@ async function ejecutarMarcacion(idPracticante, tipo, idx) {
   } catch (err) {
     // ROLLBACK
     appState.practicantes[idx] = estadoAnterior
+    guardarBorradorMarcacion(estadoAnterior, tipo, {
+      observacion: observacionCruda,
+      usarHoraOficial: usarHoraOficial,
+    })
     if (tipo === 'ENTRADA') {
       actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_ENTRADA')
     } else {
