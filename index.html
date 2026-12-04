@@ -16,19 +16,27 @@
   </head>
   <body>
     <!-- ========================================================
-       SPLASH SCREEN INSTITUCIONAL JVN
+       SPLASH SCREEN MINIMALISTA (AZUL OCÉANO → TEAL)
        ======================================================== -->
     <div id="splash-screen" class="splash-container">
       <div class="splash-content">
-        <div class="splash-logo-box">
-          <img src="img/jvn_logo.jpg" alt="Logo JVN" class="splash-logo-img" />
+        <div class="splash-logo-gradient">
+          <div class="splash-logo-box">
+            <img
+              src="img/jvn_logo.jpg"
+              alt="Logo JVN"
+              class="splash-logo-img"
+            />
+          </div>
         </div>
         <div class="splash-text-box">
           <h2 class="splash-title">Control de Asistencia</h2>
           <p class="splash-subtitle">Innovación y Desarrollo</p>
         </div>
+        <div class="splash-progress-track">
+          <div class="splash-progress-bar"></div>
+        </div>
         <div class="splash-loader">
-          <div class="splash-spinner"></div>
           <span id="splash-status-text" class="splash-status"
             >Iniciando sistema...</span
           >
@@ -118,376 +126,194 @@
     </div>
 
     <!-- ========================================================
-       VISTA 2: PANEL DE SUPERVISOR (DASHBOARD)
+       VISTA 2: PANEL DE SUPERVISOR (SHELL SIDEBAR + ÁREA PRINCIPAL)
        ======================================================== -->
-    <div id="vista-dashboard" class="hidden">
-      <header class="topbar">
-        <div class="topbar-left">
-          <div class="brand-logo">
-            <div class="brand-logo-img-box">
+    <div id="vista-dashboard" class="app-shell hidden">
+      <!-- Backdrop móvil para Sidebar -->
+      <div
+        id="sidebar-mobile-backdrop"
+        class="sidebar-mobile-backdrop hidden"
+        onclick="cerrarSidebarMovil()"
+      ></div>
+
+      <!-- Menú Lateral Izquierdo Colapsable (~256px) -->
+      <aside
+        id="app-sidebar"
+        class="app-sidebar"
+        aria-label="Navegación principal"
+      >
+        <div class="sidebar-top">
+          <div class="sidebar-brand">
+            <div class="sidebar-brand-logo">
               <img
                 src="img/jvn_logo.jpg"
                 alt="Logo JVN"
-                class="brand-logo-img"
+                class="sidebar-brand-img"
               />
             </div>
-            <div>
-              <div class="brand-title">Asistencia</div>
-              <div class="brand-subtitle" id="label-oficina">
+            <div class="sidebar-brand-text">
+              <div class="sidebar-brand-title">Asistencia</div>
+              <div class="sidebar-brand-sub" id="label-oficina">
                 Innovación y Desarrollo
               </div>
             </div>
           </div>
 
-          <!-- Pestañas Superiores -->
-          <nav class="tabs-navigation">
-            <button
-              id="tab-btn-resumen"
-              class="tab-btn hidden"
-              onclick="cambiarTab('resumen')"
-              title="Resumen General y Supervisores"
+          <button
+            type="button"
+            class="sidebar-collapse-btn"
+            onclick="toggleSidebar()"
+            title="Ocultar menú lateral"
+            aria-label="Ocultar menú lateral"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-              >
-                <rect x="3" y="3" width="7" height="7"></rect>
-                <rect x="14" y="3" width="7" height="7"></rect>
-                <rect x="14" y="14" width="7" height="7"></rect>
-                <rect x="3" y="14" width="7" height="7"></rect>
-              </svg>
-              Resumen General
-            </button>
+              <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+              <polyline points="15 9 12 12 15 15"></polyline>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Navegación agrupada por secciones -->
+        <nav class="sidebar-nav">
+          <div class="sidebar-section">
+            <div class="sidebar-section-label">Operación</div>
             <button
-              id="tab-btn-calendario"
-              class="tab-btn hidden"
-              onclick="cambiarTab('calendario')"
-              title="Calendario Mensual de Asistencia"
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-              >
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="16" y1="2" x2="16" y2="6"></line>
-                <line x1="8" y1="2" x2="8" y2="6"></line>
-                <line x1="3" y1="10" x2="21" y2="10"></line>
-              </svg>
-              Calendario
-            </button>
-            <button
+              type="button"
               id="tab-btn-hoy"
-              class="tab-btn active"
+              class="sidebar-nav-item active"
               onclick="cambiarTab('hoy')"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-              >
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="16" y1="2" x2="16" y2="6"></line>
-                <line x1="8" y1="2" x2="8" y2="6"></line>
-                <line x1="3" y1="10" x2="21" y2="10"></line>
-              </svg>
-              Asistencia de Hoy
-            </button>
-            <button
-              id="tab-btn-reporte"
-              class="tab-btn"
-              onclick="cambiarTab('reporte')"
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-              >
-                <line x1="18" y1="20" x2="18" y2="10"></line>
-                <line x1="12" y1="20" x2="12" y2="4"></line>
-                <line x1="6" y1="20" x2="6" y2="14"></line>
-              </svg>
-              Reporte Semanal
-            </button>
-            <button
-              id="tab-btn-usuarios"
-              class="tab-btn hidden"
-              onclick="cambiarTab('usuarios')"
-              title="Gestión de Usuarios y Practicantes de la Oficina"
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-              >
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                <circle cx="9" cy="7" r="4"></circle>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-              </svg>
-              Usuarios
-            </button>
-          </nav>
-        </div>
-
-        <div class="topbar-right">
-          <!-- Indicador InLive -->
-          <div id="sync-status" class="sync-badge hidden">
-            <span class="sync-spinner"></span>
-            <span id="sync-status-text">Guardando...</span>
-          </div>
-
-          <div class="clock-pill">
-            <span class="live-clock" id="reloj-hora">--:--:--</span>
-            <span class="live-date" id="reloj-fecha">--</span>
-          </div>
-
-          <div class="user-pill">
-            <div class="user-pill-avatar" id="avatar-inicial">S</div>
-            <span class="user-pill-name" id="user-nombre">Supervisor</span>
-            <span
-              id="badge-rol-admin"
-              class="badge-role-admin hidden"
-              onclick="toggleModoSuperAdmin()"
-              >ADMIN</span
-            >
-          </div>
-
-          <button
-            class="btn btn-outline btn-sm"
-            onclick="recargarDatos()"
-            title="Refrescar datos"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path
-                d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"
-              />
-            </svg>
-            Sincronizar
-          </button>
-
-          <button
-            class="btn btn-outline btn-sm"
-            id="btn-cambiar-password"
-            onclick="abrirModalCambiarPassword()"
-            title="Cambiar mi contraseña"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-            Clave
-          </button>
-
-          <button
-            class="btn btn-outline btn-sm"
-            onclick="cerrarSesion()"
-            title="Cerrar sesión"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-              <polyline points="16 17 21 12 16 7"></polyline>
-              <line x1="21" y1="12" x2="9" y2="12"></line>
-            </svg>
-          </button>
-        </div>
-      </header>
-
-      <!-- ========================================================
-         BARRA DE FILTROS PARA ADMINISTRADOR
-         ======================================================== -->
-      <div id="admin-filter-bar" class="admin-filter-bar hidden">
-        <div class="admin-filter-left">
-          <div class="admin-filter-group">
-            <label for="btn-filtro-supervisor" class="admin-filter-label">
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-              >
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                <circle cx="9" cy="7" r="4"></circle>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-              </svg>
-              Supervisor:
-            </label>
-            <div
-              class="custom-dropdown-container sup-dropdown-container"
-              id="dropdown-filtro-supervisor"
-            >
-              <button
-                type="button"
-                id="btn-filtro-supervisor"
-                class="custom-dropdown-trigger sup-dropdown-trigger"
-                onclick="toggleDropdownSupervisores(event)"
-                aria-expanded="false"
-                aria-haspopup="listbox"
-                title="Filtrar por supervisor"
-              >
-                <span id="label-filtro-supervisor" class="sup-dropdown-label"
-                  >Todos los Supervisores</span
-                >
+              <span class="sidebar-nav-icon">
                 <svg
-                  class="dropdown-caret-icon"
-                  width="14"
-                  height="14"
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  stroke-width="2.5"
+                  stroke-width="2"
                 >
-                  <polyline points="6 9 12 15 18 9"></polyline>
+                  <path d="M9 11l3 3L22 4"></path>
+                  <path
+                    d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
+                  ></path>
                 </svg>
-              </button>
-              <div
-                id="menu-filtro-supervisor"
-                class="custom-dropdown-menu sup-dropdown-menu hidden"
-                role="listbox"
-              ></div>
-            </div>
-          </div>
-
-          <div class="admin-filter-group admin-search-group">
-            <div class="search-input-box search-input-box-sm">
-              <svg
-                class="search-icon"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
+              </span>
+              <span class="sidebar-nav-copy">
+                <span class="sidebar-nav-label">Asistencia de Hoy</span>
+                <span class="sidebar-nav-sub">Control diario en vivo</span>
+              </span>
+              <span
+                id="sidebar-badge-hoy"
+                class="sidebar-nav-badge hidden"
+                title="Presentes en oficina hoy"
+                >0</span
               >
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-              <input
-                type="text"
-                id="input-busqueda-practicante"
-                class="form-control form-control-sm"
-                placeholder="Filtrar por nombre o practicante..."
-                autocomplete="off"
-                oninput="filtrarPracticantesEnPantalla(this.value)"
-              />
-              <button
-                type="button"
-                id="btn-limpiar-busqueda-p"
-                class="search-clear-btn"
-                style="display: none"
-                onclick="limpiarBusquedaPracticantes()"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+            </button>
 
-      <!-- Banner Feriado -->
-      <div id="banner-feriado" class="holiday-banner hidden">
-        <div>
-          <strong>Día Feriado:</strong>
-          <span id="motivo-feriado">Feriado</span>.
-        </div>
-        <button
-          id="btn-toggle-feriado"
-          class="btn btn-sm btn-outline"
-          onclick="toggleForzarFeriado()"
-        >
-          Habilitar marcación extraordinaria
-        </button>
-      </div>
-
-      <!-- CONTENIDO PRINCIPAL -->
-      <main class="main-content">
-        <!-- PESTAÑA 0: RESUMEN GENERAL (ADMINISTRADOR) -->
-        <section id="panel-resumen" class="hidden">
-          <div class="dashboard-header dashboard-header-with-actions">
-            <div>
-              <h2 class="section-title">
-                Resumen Ejecutivo y Gestión de Oficina
-              </h2>
-              <p class="section-desc" id="resumen-subtitulo-oficina">
-                Métricas de asistencia, balance semanal y distribución operativa
-                de tu oficina.
-              </p>
-            </div>
             <button
-              class="btn btn-outline btn-sm"
-              onclick="recargarDatos()"
-              title="Refrescar métricas ejecutivas"
+              type="button"
+              id="tab-btn-reporte"
+              class="sidebar-nav-item"
+              onclick="cambiarTab('reporte')"
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path
-                  d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"
-                />
-              </svg>
-              Sincronizar
+              <span class="sidebar-nav-icon">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <line x1="18" y1="20" x2="18" y2="10"></line>
+                  <line x1="12" y1="20" x2="12" y2="4"></line>
+                  <line x1="6" y1="20" x2="6" y2="14"></line>
+                </svg>
+              </span>
+              <span class="sidebar-nav-copy">
+                <span class="sidebar-nav-label">Reporte Semanal</span>
+                <span class="sidebar-nav-sub">Balance Lun a Vie</span>
+              </span>
             </button>
           </div>
 
-          <!-- Fila de KPIs Globales -->
-          <div class="kpi-row admin-kpi-row">
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #f4ecf8;
-                  color: var(--brand-morado);
-                  border-color: #e9d5ff;
-                "
-              >
+          <div id="sidebar-section-admin" class="sidebar-section hidden">
+            <div class="sidebar-section-label">Gestión y Análisis</div>
+            <button
+              type="button"
+              id="tab-btn-resumen"
+              class="sidebar-nav-item hidden"
+              onclick="cambiarTab('resumen')"
+              title="Resumen General y Supervisores"
+            >
+              <span class="sidebar-nav-icon">
                 <svg
-                  width="22"
-                  height="22"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                  <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                  <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+                  <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                </svg>
+              </span>
+              <span class="sidebar-nav-copy">
+                <span class="sidebar-nav-label">Resumen General</span>
+                <span class="sidebar-nav-sub">Oficina y equipos</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              id="tab-btn-calendario"
+              class="sidebar-nav-item hidden"
+              onclick="cambiarTab('calendario')"
+              title="Calendario Mensual de Asistencia"
+            >
+              <span class="sidebar-nav-icon">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                  <line x1="16" y1="2" x2="16" y2="6"></line>
+                  <line x1="8" y1="2" x2="8" y2="6"></line>
+                  <line x1="3" y1="10" x2="21" y2="10"></line>
+                </svg>
+              </span>
+              <span class="sidebar-nav-copy">
+                <span class="sidebar-nav-label">Calendario</span>
+                <span class="sidebar-nav-sub">Histórico y puntualidad</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              id="tab-btn-usuarios"
+              class="sidebar-nav-item hidden"
+              onclick="cambiarTab('usuarios')"
+              title="Gestión de Usuarios y Practicantes"
+            >
+              <span class="sidebar-nav-icon">
+                <svg
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -498,344 +324,821 @@
                   <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
                   <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
                 </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="admin-kpi-total-practicantes">0</div>
-                <div class="kpi-label">Practicantes activos totales</div>
-              </div>
-            </div>
+              </span>
+              <span class="sidebar-nav-copy">
+                <span class="sidebar-nav-label">Usuarios</span>
+                <span class="sidebar-nav-sub">Equipo y practicantes</span>
+              </span>
+            </button>
+          </div>
+        </nav>
 
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #ecfdf5;
-                  color: #10b981;
-                  border-color: #a7f3d0;
-                "
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <polyline points="20 6 9 17 4 12"></polyline>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="admin-kpi-presentes-hoy">0</div>
-                <div class="kpi-label">Presentes hoy en oficina</div>
-              </div>
-            </div>
+        <!-- Footer Fijo del Sidebar -->
+        <div class="sidebar-footer">
+          <!-- Indicador Sync InLive -->
+          <div id="sync-status" class="sync-badge sidebar-sync-badge hidden">
+            <span class="sync-spinner"></span>
+            <span id="sync-status-text">Guardando...</span>
+          </div>
 
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #eff6ff;
-                  color: #2563eb;
-                  border-color: #bfdbfe;
-                "
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <polyline points="12 6 12 12 16 14"></polyline>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="admin-kpi-horas-globales">--h --m</div>
-                <div class="kpi-label">
-                  Horas trabajadas de la oficina (semana)
-                </div>
-              </div>
-            </div>
+          <!-- Reloj discreto en vivo -->
+          <div class="sidebar-clock-row">
+            <span class="sidebar-live-clock" id="reloj-hora">--:--:--</span>
+            <span class="sidebar-live-date" id="reloj-fecha">--</span>
+          </div>
 
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #fffbeb;
-                  color: #d97706;
-                  border-color: #fde68a;
-                "
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
+          <!-- Usuario activo + Rol -->
+          <div class="sidebar-user-card">
+            <div class="sidebar-user-avatar" id="avatar-inicial">S</div>
+            <div class="sidebar-user-meta">
+              <div class="sidebar-user-name" id="user-nombre">Supervisor</div>
+              <div class="sidebar-user-role-row">
+                <span id="sidebar-user-role-text" class="sidebar-role-pill"
+                  >Supervisor</span
                 >
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-                  <polyline points="22 4 12 14.01 9 11.01"></polyline>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="admin-kpi-cumplimiento-global">0%</div>
-                <div class="kpi-label">Cumplimiento de metas de oficina</div>
+                <span
+                  id="badge-rol-admin"
+                  class="badge-role-admin hidden"
+                  onclick="toggleModoSuperAdmin()"
+                  >ADMIN</span
+                >
               </div>
             </div>
           </div>
 
-          <!-- Cuadrícula de Supervisores -->
-          <div class="admin-section-container">
-            <div class="table-header-bar" style="margin-bottom: 16px">
-              <div class="table-header-left">
-                <div class="table-header-title">
-                  Supervisores y Equipos a Cargo
-                </div>
-                <div class="table-header-sub">
-                  Resumen de dotación, asistencia de hoy y avance semanal por
-                  cada supervisor
-                </div>
-              </div>
-            </div>
-            <div id="grid-supervisores-cards" class="grid-supervisores-cards">
-              <!-- Render dinámico de tarjetas de cada supervisor -->
-            </div>
-          </div>
-        </section>
-
-        <!-- PESTAÑA CALENDARIO MENSUAL (ADMINISTRADOR) -->
-        <section id="panel-calendario" class="hidden">
-          <div class="dashboard-header dashboard-header-with-actions">
-            <div>
-              <h2 class="section-title">Calendario Mensual de Asistencia</h2>
-              <p class="section-desc">
-                Monitoreo visual de asistencia, puntualidad, incidencias y horas
-                computadas por día.
-              </p>
-            </div>
-            <div
-              style="
-                display: flex;
-                gap: 8px;
-                align-items: center;
-                flex-wrap: wrap;
-              "
+          <!-- Acciones rápidas: Clave y Salir -->
+          <div class="sidebar-footer-actions">
+            <button
+              type="button"
+              class="sidebar-foot-btn"
+              id="btn-cambiar-password"
+              onclick="abrirModalCambiarPassword()"
+              title="Cambiar mi contraseña"
             >
-              <button
-                class="btn btn-outline btn-sm"
-                onclick="recargarDatos()"
-                title="Sincronizar datos con Google Sheets"
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"
-                  />
-                </svg>
-                Sincronizar
-              </button>
-            </div>
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <span>Clave</span>
+            </button>
+            <button
+              type="button"
+              class="sidebar-foot-btn sidebar-foot-btn-logout"
+              onclick="cerrarSesion()"
+              title="Cerrar sesión"
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                <polyline points="16 17 21 12 16 7"></polyline>
+                <line x1="21" y1="12" x2="9" y2="12"></line>
+              </svg>
+              <span>Salir</span>
+            </button>
           </div>
+        </div>
+      </aside>
 
-          <!-- Barra de Filtros Específicos del Calendario -->
-          <div class="cal-controls-toolbar">
-            <!-- Fila 1: Rango de Fechas y Accesos Rápidos -->
-            <div class="cal-range-row">
-              <div class="cal-range-inputs">
-                <span class="cal-filter-label">Rango de fechas:</span>
-                <div class="cal-date-pair">
-                  <label
-                    class="cal-date-sub-label"
-                    for="filtro-cal-fecha-inicio"
-                    >Desde</label
-                  >
-                  <input
-                    type="date"
-                    id="filtro-cal-fecha-inicio"
-                    class="form-control form-control-sm cal-date-input"
-                    onchange="aplicarRangoFechasCalendario()"
-                  />
-                  <span class="cal-date-sep">→</span>
-                  <label class="cal-date-sub-label" for="filtro-cal-fecha-fin"
-                    >Hasta</label
-                  >
-                  <input
-                    type="date"
-                    id="filtro-cal-fecha-fin"
-                    class="form-control form-control-sm cal-date-input"
-                    onchange="aplicarRangoFechasCalendario()"
-                  />
-                </div>
-              </div>
+      <!-- Área Principal (#F7F9FC) -->
+      <div class="app-main-area">
+        <!-- Banner Feriado -->
+        <div id="banner-feriado" class="holiday-banner hidden">
+          <div>
+            <strong>Día Feriado:</strong>
+            <span id="motivo-feriado">Feriado</span>.
+          </div>
+          <button
+            id="btn-toggle-feriado"
+            class="cal-v2-secondary-btn"
+            onclick="toggleForzarFeriado()"
+          >
+            Habilitar marcación extraordinaria
+          </button>
+        </div>
 
-              <div class="cal-presets-group" id="cal-presets-group">
-                <button
-                  type="button"
-                  class="cal-preset-btn"
-                  data-preset="MES"
-                  onclick="aplicarPresetRangoCalendario('MES')"
-                  title="Ver el mes completo seleccionado"
-                >
-                  Mes visible
-                </button>
-                <button
-                  type="button"
-                  class="cal-preset-btn active"
-                  data-preset="SEMANA"
-                  onclick="aplicarPresetRangoCalendario('SEMANA')"
-                  title="Lunes a Viernes de esta semana"
-                >
-                  Esta semana
-                </button>
-                <button
-                  type="button"
-                  class="cal-preset-btn"
-                  data-preset="ULT7"
-                  onclick="aplicarPresetRangoCalendario('ULT7')"
-                  title="Últimos 7 días hasta hoy"
-                >
-                  Últ. 7 días
-                </button>
-                <button
-                  type="button"
-                  class="cal-preset-btn"
-                  data-preset="QUINCENA"
-                  onclick="aplicarPresetRangoCalendario('QUINCENA')"
-                  title="Quincena actual del mes"
-                >
-                  Quincena
-                </button>
-                <button
-                  type="button"
-                  class="cal-preset-btn"
-                  data-preset="ULT30"
-                  onclick="aplicarPresetRangoCalendario('ULT30')"
-                  title="Últimos 30 días hasta hoy"
-                >
-                  Últ. 30 días
-                </button>
-              </div>
-            </div>
-
-            <!-- Fila 2: Sede, Estado, Chips, Drill-down y Contadores -->
-            <div class="cal-filters-row">
-              <div class="cal-toolbar-left">
-                <!-- Filtro Sede -->
-                <div class="cal-filter-group">
-                  <span class="cal-filter-label">Sede / Oficina:</span>
-                  <select
-                    id="filtro-cal-sede"
-                    class="form-control form-control-sm cal-select-filter"
-                    onchange="aplicarFiltrosCalendario()"
-                  >
-                    <option value="TODAS">Todas las Sedes</option>
-                  </select>
-                </div>
-
-                <!-- Filtro Estado Asistencia -->
-                <div class="cal-filter-group">
-                  <span class="cal-filter-label">Estado:</span>
-                  <select
-                    id="filtro-cal-estado"
-                    class="form-control form-control-sm cal-select-filter"
-                    onchange="aplicarFiltrosCalendario()"
-                  >
-                    <option value="TODOS">Todos los Estados</option>
-                  </select>
-                </div>
-
-                <!-- Chips de Acceso Rápido (Tags dinámicos) -->
-                <div class="cal-chips-group" id="cal-chips-estado">
-                  <!-- Se inyectan dinámicamente con sus etiquetas y conteos -->
-                </div>
-              </div>
-
-              <div class="cal-toolbar-right">
-                <div id="cal-drilldown-pill" class="cal-drilldown-pill hidden">
-                  <span
-                    >Enfocando: <strong id="cal-drilldown-nombre"></strong
-                  ></span>
+        <!-- CONTENIDO PRINCIPAL -->
+        <main class="main-content">
+          <!-- PESTAÑA 0: RESUMEN GENERAL (ADMINISTRADOR) -->
+          <section id="panel-resumen" class="hidden">
+            <div class="view-sticky-header">
+              <div class="view-sticky-header-inner">
+                <div class="view-header-left">
                   <button
                     type="button"
-                    class="cal-drilldown-clear"
-                    onclick="limpiarDrilldownCalendario()"
-                    title="Volver a ver todos los practicantes"
+                    class="sidebar-reopen-btn"
+                    onclick="toggleSidebar()"
+                    title="Mostrar menú lateral"
+                    aria-label="Mostrar menú lateral"
                   >
-                    ✕
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <line x1="3" y1="6" x2="21" y2="6"></line>
+                      <line x1="3" y1="12" x2="21" y2="12"></line>
+                      <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                  </button>
+                  <div class="cal-header-titles">
+                    <h2 class="cal-v2-title">Resumen General</h2>
+                    <p class="cal-v2-subtitle" id="resumen-subtitulo-oficina">
+                      Métricas de asistencia, balance semanal y distribución por
+                      equipo.
+                    </p>
+                  </div>
+                </div>
+                <div class="cal-header-controls">
+                  <button
+                    type="button"
+                    class="cal-v2-refresh-btn"
+                    onclick="recargarDatos()"
+                    title="Actualizar métricas"
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"
+                      />
+                    </svg>
+                    <span>Actualizar</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4 KPIs Clicables con Tooltips Blancos -->
+            <div class="cal-kpi-grid" style="margin-bottom: 22px">
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="irAUsuariosDesdeResumen()"
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Practicantes activos</span>
+                  <span class="cal-kpi-arrow">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="admin-kpi-total-practicantes"
+                    >0</span
+                  >
+                  <span
+                    class="cal-kpi-delta delta-blue"
+                    id="resumen-kpi-equipos-pill"
+                    >0 equipos</span
+                  >
+                </div>
+                <div class="cal-kpi-foot">Ver directorio de practicantes</div>
+                <div class="cal-kpi-tooltip">
+                  <strong>Practicantes en actividad</strong>
+                  <p>
+                    Total de practicantes activos asignados a la oficina actual.
+                    Haz clic para gestionarlos en Usuarios.
+                  </p>
+                </div>
+              </div>
+
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="irAHoyFiltradoDesdeResumen('EN_OFICINA')"
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Presentes hoy</span>
+                  <span class="cal-kpi-arrow">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="admin-kpi-presentes-hoy"
+                    >0</span
+                  >
+                  <span
+                    class="cal-kpi-delta delta-teal"
+                    id="resumen-kpi-presentes-sub"
+                    >En oficina ahora</span
+                  >
+                </div>
+                <div class="cal-kpi-foot">Con entrada registrada hoy</div>
+                <div class="cal-kpi-tooltip">
+                  <strong>Presencia en tiempo real</strong>
+                  <p>
+                    Practicantes que ya marcaron entrada hoy y continúan en
+                    jornada. Haz clic para verlos en Asistencia de Hoy.
+                  </p>
+                </div>
+              </div>
+
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="cambiarTab('reporte')"
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Horas de la semana</span>
+                  <span class="cal-kpi-arrow">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="admin-kpi-horas-globales"
+                    >0h 00m</span
+                  >
+                  <span class="cal-kpi-delta delta-blue">Lun – Vie</span>
+                </div>
+                <div class="cal-kpi-foot">Ver balance semanal completo</div>
+                <div class="cal-kpi-tooltip">
+                  <strong>Horas computadas de la oficina</strong>
+                  <p>
+                    Suma las horas trabajadas, permisos autorizados y feriados
+                    de todos los practicantes en la semana actual.
+                  </p>
+                </div>
+              </div>
+
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="cambiarTab('reporte')"
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Cumplimiento de metas</span>
+                  <span class="cal-kpi-arrow">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="admin-kpi-cumplimiento-global"
+                    >0%</span
+                  >
+                  <span
+                    class="cal-kpi-delta delta-teal"
+                    id="resumen-kpi-cumpl-pill"
+                    >Avance semanal</span
+                  >
+                </div>
+                <div class="cal-progress-track" style="margin-top: 4px">
+                  <div
+                    id="resumen-kpi-cumpl-bar"
+                    class="cal-progress-fill fill-blue"
+                    style="width: 0%"
+                  ></div>
+                </div>
+                <div class="cal-kpi-tooltip">
+                  <strong>¿Cómo se calcula?</strong>
+                  <p>
+                    Porcentaje global de horas computadas frente a la meta
+                    semanal acumulada de la oficina.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Cuadrícula de Supervisores -->
+            <div class="admin-section-container">
+              <div class="resumen-section-head">
+                <div>
+                  <h3 class="cal-summary-title">Supervisores y Equipos</h3>
+                  <p class="cal-summary-sub">
+                    Dotación, presencia de hoy y cumplimiento semanal por
+                    supervisor.
+                  </p>
+                </div>
+                <div class="view-segmented-mini" id="resumen-sup-filter-seg">
+                  <button
+                    type="button"
+                    class="seg-mini-btn active"
+                    data-filter="CON_EQUIPO"
+                    onclick="cambiarFiltroSupervisoresResumen('CON_EQUIPO')"
+                  >
+                    Con equipo
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-mini-btn"
+                    data-filter="TODOS"
+                    onclick="cambiarFiltroSupervisoresResumen('TODOS')"
+                  >
+                    Todos
+                  </button>
+                </div>
+              </div>
+              <div id="grid-supervisores-cards" class="grid-supervisores-cards">
+                <!-- Render dinámico de tarjetas de cada supervisor -->
+              </div>
+            </div>
+          </section>
+
+          <!-- PESTAÑA CALENDARIO MENSUAL (ADMINISTRADOR - DISEÑO MINIMALISTA) -->
+          <section id="panel-calendario" class="cal-v2-shell hidden">
+            <!-- 1. Header Sticky Difuminado -->
+            <div class="cal-sticky-header">
+              <div class="cal-sticky-header-inner">
+                <div class="view-header-left">
+                  <button
+                    type="button"
+                    class="sidebar-reopen-btn"
+                    onclick="toggleSidebar()"
+                    title="Mostrar menú lateral"
+                    aria-label="Mostrar menú lateral"
+                  >
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <line x1="3" y1="6" x2="21" y2="6"></line>
+                      <line x1="3" y1="12" x2="21" y2="12"></line>
+                      <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                  </button>
+                  <div class="cal-header-titles">
+                    <h2 class="cal-v2-title">Calendario de Asistencia</h2>
+                    <p class="cal-v2-subtitle">
+                      Seguimiento diario de asistencia, puntualidad y
+                      cumplimiento de horas.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="cal-header-controls">
+                  <!-- Filtro de Fechas compacto con ícono de calendario en azul -->
+                  <div
+                    class="cal-date-control-pill"
+                    title="Rango de fechas activo"
+                  >
+                    <svg
+                      class="cal-date-icon"
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <rect
+                        x="3"
+                        y="4"
+                        width="18"
+                        height="18"
+                        rx="2"
+                        ry="2"
+                      ></rect>
+                      <line x1="16" y1="2" x2="16" y2="6"></line>
+                      <line x1="8" y1="2" x2="8" y2="6"></line>
+                      <line x1="3" y1="10" x2="21" y2="10"></line>
+                    </svg>
+                    <input
+                      type="date"
+                      id="filtro-cal-fecha-inicio"
+                      class="cal-v2-date-input"
+                      aria-label="Fecha de inicio"
+                      onchange="aplicarRangoFechasCalendario()"
+                    />
+                    <span class="cal-v2-date-arrow">→</span>
+                    <input
+                      type="date"
+                      id="filtro-cal-fecha-fin"
+                      class="cal-v2-date-input"
+                      aria-label="Fecha de fin"
+                      onchange="aplicarRangoFechasCalendario()"
+                    />
+                  </div>
+
+                  <!-- Selector compacto de Supervisor (sincronizado con appState.filtroSupervisor) -->
+                  <div class="cal-select-pill-wrap">
+                    <svg
+                      class="cal-select-icon"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"
+                      ></path>
+                      <circle cx="9" cy="7" r="4"></circle>
+                      <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                      <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                    </svg>
+                    <select
+                      id="filtro-cal-supervisor"
+                      class="cal-v2-select"
+                      aria-label="Filtrar por supervisor"
+                      onchange="cambiarSupervisorDesdeCalendario(this.value)"
+                    >
+                      <option value="TODOS">Todos los supervisores</option>
+                    </select>
+                  </div>
+
+                  <!-- Selector compacto de Sede (se oculta automáticamente si solo existe 1 sede) -->
+                  <div
+                    class="cal-select-pill-wrap hidden"
+                    id="cal-sede-filter-wrap"
+                  >
+                    <svg
+                      class="cal-select-icon"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path d="M3 21h18"></path>
+                      <path d="M5 21V7l8-4v18"></path>
+                      <path d="M19 21V11l-6-4"></path>
+                    </svg>
+                    <select
+                      id="filtro-cal-sede"
+                      class="cal-v2-select"
+                      aria-label="Filtrar por sede u oficina"
+                      onchange="aplicarFiltrosCalendario()"
+                    >
+                      <option value="TODAS">Todas las sedes</option>
+                    </select>
+                  </div>
+
+                  <!-- Botón compacto Actualizar -->
+                  <button
+                    type="button"
+                    class="cal-v2-refresh-btn"
+                    onclick="recargarDatos()"
+                    title="Actualizar datos desde Google Sheets"
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"
+                      />
+                    </svg>
+                    <span>Actualizar</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. Barra de Contexto Activo + Accesos Rápidos de Período -->
+            <div class="cal-context-bar">
+              <div class="cal-context-pills" id="cal-context-pills">
+                <!-- Píldoras suaves dinámicas de contexto y filtros activos -->
+              </div>
+
+              <div class="cal-context-right">
+                <div class="cal-presets-group" id="cal-presets-group">
+                  <button
+                    type="button"
+                    class="cal-preset-btn"
+                    data-preset="HOY"
+                    onclick="aplicarPresetRangoCalendario('HOY')"
+                  >
+                    Solo hoy
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-preset-btn active"
+                    data-preset="SEMANA"
+                    onclick="aplicarPresetRangoCalendario('SEMANA')"
+                  >
+                    Esta semana
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-preset-btn"
+                    data-preset="MES"
+                    onclick="aplicarPresetRangoCalendario('MES')"
+                  >
+                    Este mes
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-preset-btn"
+                    data-preset="MES_PASADO"
+                    onclick="aplicarPresetRangoCalendario('MES_PASADO')"
+                  >
+                    Mes pasado
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-preset-btn"
+                    data-preset="ULT30"
+                    onclick="aplicarPresetRangoCalendario('ULT30')"
+                  >
+                    Últ. 30 días
                   </button>
                 </div>
                 <button
+                  type="button"
                   id="btn-reset-cal-filtros"
-                  class="btn-reset-filters"
+                  class="cal-v2-reset-link hidden"
                   onclick="restablecerFiltrosCalendario()"
-                  title="Restablecer filtros a valores por defecto"
-                  style="display: none"
+                  title="Volver a la vista predeterminada"
                 >
-                  ↺ Restablecer
+                  Restablecer
                 </button>
-                <span id="cal-contador-general" class="cal-badge-count">
-                  Calculando...
-                </span>
               </div>
             </div>
-          </div>
 
-          <!-- Contenedor Dividido: Calendario (Izq) + Lista Detallada (Der) -->
-          <div class="calendar-split-layout">
-            <!-- Columna Izquierda: Tarjeta del Calendario -->
-            <div class="calendar-card-container">
-              <!-- Cabecera de Navegación del Calendario -->
-              <div class="calendar-header-bar">
-                <div class="cal-nav-controls">
-                  <button
-                    id="cal-prev-month-btn"
-                    class="cal-nav-btn"
-                    onclick="cambiarMesCalendario(-1)"
-                    title="Mes anterior"
-                  >
-                    ‹
-                  </button>
-                  <div class="cal-current-title">
-                    <span id="cal-month-name" class="cal-month-text"
-                      >Noviembre</span
-                    >
-                    <span id="cal-year-text" class="cal-year-text">2026</span>
-                    <span id="cal-month-count-badge" class="cal-month-badge"
-                      >0 jornadas</span
-                    >
-                    <span
-                      id="cal-loading-spinner"
-                      class="dropdown-inline-spinner hidden"
-                      title="Cargando archivo histórico completo..."
-                    ></span>
-                  </div>
-                  <button
-                    id="cal-next-month-btn"
-                    class="cal-nav-btn"
-                    onclick="cambiarMesCalendario(1)"
-                    title="Mes siguiente"
-                  >
-                    ›
-                  </button>
+            <!-- 3. Fila de 4 Tarjetas KPI Clicables con Tooltips Flotantes -->
+            <div class="cal-kpi-grid" id="cal-kpi-grid">
+              <!-- KPI 1: Jornadas Registradas -->
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="abrirDrawerDesdeKPI('TODOS')"
+                onkeydown="
+                  if (event.key === 'Enter' || event.key === ' ')
+                    abrirDrawerDesdeKPI('TODOS')
+                "
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Jornadas registradas</span>
+                  <span class="cal-kpi-arrow" aria-hidden="true">→</span>
                 </div>
-
-                <!-- Tira interactiva de 12 meses -->
-                <div class="cal-months-strip" id="cal-months-strip">
-                  <!-- Inyectado dinámicamente por script.js -->
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="cal-kpi-total-val">0</span>
+                  <span class="cal-kpi-delta delta-blue" id="cal-kpi-total-sub"
+                    >0 días hábiles</span
+                  >
+                </div>
+                <div class="cal-kpi-foot" id="cal-kpi-total-foot">
+                  Clic para ver el detalle del período
+                </div>
+                <div class="cal-kpi-tooltip" id="cal-kpi-tip-total">
+                  <strong>¿Qué mide este número?</strong>
+                  <p>
+                    Total de asistencias, permisos y faltas registradas en el
+                    período seleccionado. Haz clic para revisar cada registro.
+                  </p>
                 </div>
               </div>
 
-              <!-- Grilla de Días de la Semana y del Mes -->
+              <!-- KPI 2: Puntualidad (A Tiempo) -->
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="abrirDrawerDesdeKPI('A_TIEMPO')"
+                onkeydown="
+                  if (event.key === 'Enter' || event.key === ' ')
+                    abrirDrawerDesdeKPI('A_TIEMPO')
+                "
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Puntualidad (A tiempo)</span>
+                  <span class="cal-kpi-arrow" aria-hidden="true">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="cal-kpi-puntualidad-val"
+                    >0%</span
+                  >
+                  <span
+                    class="cal-kpi-delta delta-teal"
+                    id="cal-kpi-puntualidad-sub"
+                    >0 a tiempo</span
+                  >
+                </div>
+                <div class="cal-kpi-foot" id="cal-kpi-puntualidad-foot">
+                  Incluye margen de 5 min de tolerancia
+                </div>
+                <div class="cal-kpi-tooltip" id="cal-kpi-tip-puntualidad">
+                  <strong>¿Cómo se calcula?</strong>
+                  <p>
+                    Porcentaje de entradas registradas puntualmente o dentro de
+                    los 5 minutos de tolerancia sobre las jornadas con
+                    marcación.
+                  </p>
+                </div>
+              </div>
+
+              <!-- KPI 3: Tardanzas y Faltas -->
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="abrirDrawerDesdeKPI('ALERTAS')"
+                onkeydown="
+                  if (event.key === 'Enter' || event.key === ' ')
+                    abrirDrawerDesdeKPI('ALERTAS')
+                "
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Tardanzas y faltas</span>
+                  <span class="cal-kpi-arrow" aria-hidden="true">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="cal-kpi-alertas-val">0</span>
+                  <span
+                    class="cal-kpi-delta delta-rose"
+                    id="cal-kpi-alertas-sub"
+                    >0 tarde · 0 faltas</span
+                  >
+                </div>
+                <div class="cal-kpi-foot" id="cal-kpi-alertas-foot">
+                  Incidencias que requieren seguimiento
+                </div>
+                <div class="cal-kpi-tooltip" id="cal-kpi-tip-alertas">
+                  <strong>¿Qué incluye?</strong>
+                  <p>
+                    Suma las llegadas después de los 5 minutos de tolerancia y
+                    las inasistencias sin permiso autorizado. Haz clic para
+                    revisarlas.
+                  </p>
+                </div>
+              </div>
+
+              <!-- KPI 4: Horas Computadas vs Meta -->
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="enfocarTablaResumenCalendario()"
+                onkeydown="
+                  if (event.key === 'Enter' || event.key === ' ')
+                    enfocarTablaResumenCalendario()
+                "
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Horas computadas</span>
+                  <span class="cal-kpi-arrow" aria-hidden="true">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="cal-kpi-horas-val"
+                    >0h 00m</span
+                  >
+                  <span class="cal-kpi-delta delta-slate" id="cal-kpi-horas-sub"
+                    >Al día</span
+                  >
+                </div>
+                <div class="cal-kpi-foot" id="cal-kpi-horas-foot">
+                  Meta acumulada: 0h 00m
+                </div>
+                <div class="cal-kpi-tooltip" id="cal-kpi-tip-horas">
+                  <strong>¿Cómo se calcula?</strong>
+                  <p>
+                    Suma las horas trabajadas junto con permisos autorizados y
+                    feriados, comparado contra la meta de los días hábiles
+                    transcurridos.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4. Tarjeta del Calendario Mensual a Ancho Completo -->
+            <div class="cal-main-card">
+              <div class="cal-card-header">
+                <div class="cal-card-nav-row">
+                  <div class="cal-nav-left">
+                    <button
+                      type="button"
+                      id="cal-prev-month-btn"
+                      class="cal-v2-nav-btn"
+                      onclick="cambiarMesCalendario(-1)"
+                      title="Mes anterior"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                      >
+                        <polyline points="15 18 9 12 15 6"></polyline>
+                      </svg>
+                    </button>
+                    <div class="cal-current-title">
+                      <span id="cal-month-name" class="cal-month-text"
+                        >Diciembre</span
+                      >
+                      <span id="cal-year-text" class="cal-year-text">2026</span>
+                      <span id="cal-month-count-badge" class="cal-month-badge"
+                        >0 jornadas</span
+                      >
+                      <span
+                        id="cal-loading-spinner"
+                        class="dropdown-inline-spinner hidden"
+                        title="Sincronizando histórico completo..."
+                      ></span>
+                    </div>
+                    <button
+                      type="button"
+                      id="cal-next-month-btn"
+                      class="cal-v2-nav-btn"
+                      onclick="cambiarMesCalendario(1)"
+                      title="Mes siguiente"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                      >
+                        <polyline points="9 18 15 12 9 6"></polyline>
+                      </svg>
+                    </button>
+                  </div>
+
+                  <div class="cal-nav-right">
+                    <button
+                      type="button"
+                      class="cal-v2-secondary-btn"
+                      onclick="irAMesActualCalendario()"
+                      title="Ir al día de hoy"
+                    >
+                      Hoy
+                    </button>
+                    <button
+                      type="button"
+                      class="cal-v2-discount-btn"
+                      onclick="abrirModalReporteDescuentos()"
+                      title="Evaluar cumplimiento de metas y calcular 100% de descuento del período"
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path d="M9 11l3 3L22 4"></path>
+                        <path
+                          d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
+                        ></path>
+                      </svg>
+                      <span>Calcular descuentos</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="cal-v2-primary-soft-btn"
+                      id="btn-cal-open-period-drawer"
+                      onclick="
+                        abrirDrawerCalendario({ modo: 'periodo', tab: 'TODOS' })
+                      "
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <line x1="8" y1="6" x2="21" y2="6"></line>
+                        <line x1="8" y1="12" x2="21" y2="12"></line>
+                        <line x1="8" y1="18" x2="21" y2="18"></line>
+                        <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                        <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                        <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                      </svg>
+                      <span>Ver registros del período</span>
+                      <span class="cal-btn-count" id="cal-open-drawer-count"
+                        >0</span
+                      >
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Tira limpia de 12 meses sin barra de desplazamiento -->
+                <div class="cal-months-strip" id="cal-months-strip"></div>
+              </div>
+
+              <!-- Grilla Mensual -->
               <div class="calendar-grid-wrapper">
                 <div class="calendar-weekdays">
                   <span>Lun</span>
@@ -846,66 +1149,1002 @@
                   <span>Sáb</span>
                   <span>Dom</span>
                 </div>
-                <div class="calendar-days-grid" id="calendar-days-grid">
-                  <!-- Días inyectados dinámicamente con badges, dots y cloud tooltip -->
+                <div class="calendar-days-grid" id="calendar-days-grid"></div>
+              </div>
+
+              <!-- Leyenda Minimalista -->
+              <div class="calendar-legend-bar">
+                <div class="cal-legend-items">
+                  <div class="cal-legend-item">
+                    <span class="legend-color-dot teal"></span>
+                    <span>A tiempo</span>
+                  </div>
+                  <div class="cal-legend-item">
+                    <span class="legend-color-dot amber"></span>
+                    <span>Tolerancia</span>
+                  </div>
+                  <div class="cal-legend-item">
+                    <span class="legend-color-dot rose"></span>
+                    <span>Tardanza / Falta</span>
+                  </div>
+                  <div class="cal-legend-item">
+                    <span class="legend-color-dot violet"></span>
+                    <span>Permiso / Feriado</span>
+                  </div>
+                  <div class="cal-legend-item">
+                    <span class="legend-color-dot blue pulse"></span>
+                    <span>En curso</span>
+                  </div>
+                </div>
+                <span class="cal-legend-hint"
+                  >Haz clic en cualquier día con actividad para abrir el
+                  detalle</span
+                >
+              </div>
+            </div>
+
+            <!-- 5. Tabla Resumen Consolidada por Practicante (con sub-tabla desplegable inline) -->
+            <div class="cal-summary-card" id="cal-summary-section">
+              <div class="cal-summary-header">
+                <div class="cal-summary-title-group">
+                  <div class="cal-summary-title-row">
+                    <h3 class="cal-summary-title">Resumen por Practicante</h3>
+                    <span
+                      id="cal-summary-period-badge"
+                      class="cal-summary-period-badge"
+                      >Esta semana</span
+                    >
+                  </div>
+                  <p class="cal-summary-sub" id="cal-summary-subtitle">
+                    Despliega una fila para ver el detalle diario o enfoca a un
+                    practicante en el calendario.
+                  </p>
+                </div>
+                <div class="cal-summary-header-right">
+                  <span id="cal-summary-days-pill" class="cal-summary-days-pill"
+                    >0 días hábiles</span
+                  >
+                  <button
+                    type="button"
+                    class="cal-v2-discount-btn"
+                    onclick="abrirModalReporteDescuentos()"
+                    title="Abrir reporte de cumplimiento y descuentos del período"
+                  >
+                    Calcular descuentos
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-cal-clear-drilldown-table"
+                    class="cal-v2-secondary-btn hidden"
+                    onclick="limpiarDrilldownCalendario()"
+                  >
+                    ✕ Ver todos
+                  </button>
                 </div>
               </div>
 
-              <!-- Leyenda del Calendario -->
-              <div class="calendar-legend-bar">
-                <div class="cal-legend-item">
-                  <span class="legend-color-dot verde"></span>
-                  <span>A tiempo</span>
+              <div class="cal-summary-table-wrap">
+                <table class="cal-summary-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 34px"></th>
+                      <th
+                        class="sortable-th"
+                        data-sort="nombre"
+                        onclick="ordenarTablaResumenCalendario('nombre')"
+                      >
+                        Practicante <span class="sort-indicator"></span>
+                      </th>
+                      <th
+                        class="sortable-th"
+                        data-sort="supervisor"
+                        onclick="ordenarTablaResumenCalendario('supervisor')"
+                      >
+                        Supervisor <span class="sort-indicator"></span>
+                      </th>
+                      <th
+                        class="sortable-th text-center"
+                        data-sort="aTiempo"
+                        onclick="ordenarTablaResumenCalendario('aTiempo')"
+                        title="Entradas puntuales incluyendo margen de 5 min"
+                      >
+                        A Tiempo <span class="sort-indicator"></span>
+                      </th>
+                      <th
+                        class="sortable-th text-center"
+                        data-sort="tardanzas"
+                        onclick="ordenarTablaResumenCalendario('tardanzas')"
+                      >
+                        Tardanzas <span class="sort-indicator"></span>
+                      </th>
+                      <th
+                        class="sortable-th text-center"
+                        data-sort="faltas"
+                        onclick="ordenarTablaResumenCalendario('faltas')"
+                      >
+                        Faltas <span class="sort-indicator"></span>
+                      </th>
+                      <th
+                        class="sortable-th text-center"
+                        data-sort="permisos"
+                        onclick="ordenarTablaResumenCalendario('permisos')"
+                      >
+                        Permisos <span class="sort-indicator"></span>
+                      </th>
+                      <th
+                        class="sortable-th"
+                        data-sort="subtotal"
+                        onclick="ordenarTablaResumenCalendario('subtotal')"
+                        title="Horas computadas vs meta acumulada"
+                      >
+                        Cumplimiento <span class="sort-indicator"></span>
+                      </th>
+                      <th
+                        class="sortable-th text-center"
+                        data-sort="balance"
+                        onclick="ordenarTablaResumenCalendario('balance')"
+                        title="Diferencia entre horas computadas y meta"
+                      >
+                        Balance <span class="sort-indicator"></span>
+                      </th>
+                      <th
+                        class="text-center"
+                        title="Veredicto binario: 100% si cumple meta, No cumplió si debe horas"
+                      >
+                        Descuento
+                      </th>
+                      <th class="text-right" style="width: 88px">Enfocar</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabla-calendario-resumen-body"></tbody>
+                  <tfoot id="tabla-calendario-resumen-foot"></tfoot>
+                </table>
+              </div>
+            </div>
+
+            <!-- 6. Slide-Over Drawer (Panel Lateral Deslizable con Fondo Difuminado) -->
+            <div
+              id="cal-drawer-overlay"
+              class="cal-drawer-overlay hidden"
+              onclick="cerrarDrawerCalendario()"
+              aria-hidden="true"
+            >
+              <aside
+                id="cal-drawer-panel"
+                class="cal-drawer-panel"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="cal-drawer-title"
+                onclick="event.stopPropagation()"
+              >
+                <!-- Encabezado del Drawer (bg-blue-50/35) -->
+                <div class="cal-drawer-header">
+                  <div class="cal-drawer-header-top">
+                    <div class="cal-drawer-title-wrap">
+                      <span class="cal-drawer-eyebrow" id="cal-drawer-eyebrow"
+                        >Detalle de asistencia</span
+                      >
+                      <h3 class="cal-drawer-title" id="cal-drawer-title">
+                        Registros del período
+                      </h3>
+                      <p class="cal-drawer-subtitle" id="cal-drawer-subtitle">
+                        Selecciona un bloque para inspeccionar
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      class="cal-drawer-close-btn"
+                      onclick="cerrarDrawerCalendario()"
+                      title="Cerrar panel (Esc)"
+                      aria-label="Cerrar panel"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <!-- Navegación rápida entre días (visible solo cuando se ve 1 día puntual) -->
+                  <div
+                    class="cal-drawer-day-nav hidden"
+                    id="cal-drawer-day-nav"
+                  >
+                    <div class="cal-drawer-day-nav-btns">
+                      <button
+                        type="button"
+                        class="cal-drawer-mini-btn"
+                        id="btn-drawer-prev-day"
+                        onclick="navegarDiaEnDrawer(-1)"
+                      >
+                        ‹ Día anterior
+                      </button>
+                      <button
+                        type="button"
+                        class="cal-drawer-mini-btn"
+                        id="btn-drawer-next-day"
+                        onclick="navegarDiaEnDrawer(1)"
+                      >
+                        Día siguiente ›
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      class="cal-drawer-mini-btn cal-drawer-mini-link"
+                      onclick="cambiarDrawerAModoPeriodo()"
+                    >
+                      Ver todo el período
+                    </button>
+                  </div>
                 </div>
-                <div class="cal-legend-item">
-                  <span class="legend-color-dot naranja"></span>
-                  <span>Tolerancia / Tarde</span>
+
+                <!-- Controles Internos: Segmented Control + Buscador + Agrupar/Ordenar -->
+                <div class="cal-drawer-controls">
+                  <div
+                    class="cal-drawer-segmented"
+                    id="cal-drawer-segmented"
+                    role="tablist"
+                  >
+                    <button
+                      type="button"
+                      class="cal-seg-btn active"
+                      data-tab="TODOS"
+                      onclick="cambiarTabDrawerCalendario('TODOS')"
+                    >
+                      Todos
+                      <span class="cal-seg-count" id="seg-cnt-todos">0</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="cal-seg-btn"
+                      data-tab="A_TIEMPO"
+                      onclick="cambiarTabDrawerCalendario('A_TIEMPO')"
+                    >
+                      A tiempo
+                      <span class="cal-seg-count" id="seg-cnt-atiempo">0</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="cal-seg-btn"
+                      data-tab="ALERTAS"
+                      onclick="cambiarTabDrawerCalendario('ALERTAS')"
+                    >
+                      Alertas
+                      <span class="cal-seg-count" id="seg-cnt-alertas">0</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="cal-seg-btn"
+                      data-tab="OTROS"
+                      onclick="cambiarTabDrawerCalendario('OTROS')"
+                    >
+                      Otros
+                      <span class="cal-seg-count" id="seg-cnt-otros">0</span>
+                    </button>
+                  </div>
+
+                  <div class="cal-drawer-search-row">
+                    <div class="cal-drawer-search-box">
+                      <svg
+                        class="cal-drawer-search-icon"
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                      </svg>
+                      <input
+                        type="text"
+                        id="cal-side-search-input"
+                        class="cal-drawer-search-input"
+                        placeholder="Buscar practicante..."
+                        oninput="filtrarListaCostadoCalendario(this.value)"
+                      />
+                      <button
+                        type="button"
+                        id="cal-side-clear-search"
+                        class="cal-drawer-clear-search"
+                        style="display: none"
+                        onclick="limpiarBusquedaCostadoCalendario()"
+                        aria-label="Limpiar búsqueda"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    <select
+                      id="cal-side-group-by"
+                      class="cal-drawer-select"
+                      onchange="cambiarAgrupacionCostadoCalendario(this.value)"
+                      title="Agrupar registros"
+                    >
+                      <option value="DIA">Por Día</option>
+                      <option value="PRACTICANTE">Por Practicante</option>
+                      <option value="SUPERVISOR">Por Supervisor</option>
+                      <option value="ESTADO">Por Estado</option>
+                      <option value="NINGUNO">Sin agrupar</option>
+                    </select>
+
+                    <select
+                      id="cal-side-sort-by"
+                      class="cal-drawer-select"
+                      onchange="cambiarOrdenCostadoCalendario(this.value)"
+                      title="Ordenar registros"
+                    >
+                      <option value="FECHA_DESC">Más reciente</option>
+                      <option value="FECHA_ASC">Más antiguo</option>
+                      <option value="ALERTAS">Alertas primero</option>
+                      <option value="TARDANZA_DESC">Mayor tardanza</option>
+                      <option value="NOMBRE_ASC">Nombre (A–Z)</option>
+                      <option value="HORAS_ASC">Menor horas</option>
+                    </select>
+                  </div>
                 </div>
-                <div class="cal-legend-item">
-                  <span class="legend-color-dot rojo"></span>
-                  <span>Falta</span>
+
+                <!-- Cuerpo Desplazable con Acordeones (Colapsados por defecto) -->
+                <div
+                  class="cal-drawer-body"
+                  id="cal-side-practicantes-list"
+                ></div>
+              </aside>
+            </div>
+          </section>
+
+          <!-- PESTAÑA 1: ASISTENCIA DE HOY -->
+          <section id="panel-hoy">
+            <div class="view-sticky-header">
+              <div class="view-sticky-header-inner">
+                <div class="view-header-left">
+                  <button
+                    type="button"
+                    class="sidebar-reopen-btn"
+                    onclick="toggleSidebar()"
+                    title="Mostrar menú lateral"
+                    aria-label="Mostrar menú lateral"
+                  >
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <line x1="3" y1="6" x2="21" y2="6"></line>
+                      <line x1="3" y1="12" x2="21" y2="12"></line>
+                      <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                  </button>
+                  <div class="cal-header-titles">
+                    <h2 class="cal-v2-title">Asistencia de Hoy</h2>
+                    <p class="cal-v2-subtitle" id="hoy-fecha-subtitulo">
+                      Control inmediato de entradas y salidas para la jornada
+                      actual.
+                    </p>
+                  </div>
                 </div>
-                <div class="cal-legend-item">
-                  <span class="legend-color-dot morado"></span>
-                  <span>Permiso / Feriado</span>
-                </div>
-                <div class="cal-legend-item">
-                  <span class="legend-color-dot azul pulse"></span>
-                  <span>En curso</span>
+
+                <div class="cal-header-controls">
+                  <!-- Filtro Supervisor compacto (solo Admin) -->
+                  <div
+                    class="cal-select-pill-wrap admin-only-control hidden"
+                    id="hoy-sup-filter-wrap"
+                  >
+                    <svg
+                      class="cal-select-icon"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"
+                      ></path>
+                      <circle cx="9" cy="7" r="4"></circle>
+                    </svg>
+                    <select
+                      id="filtro-hoy-supervisor"
+                      class="cal-v2-select"
+                      aria-label="Filtrar por supervisor"
+                      onchange="cambiarFiltroSupervisor(this.value)"
+                    >
+                      <option value="TODOS">Todos los supervisores</option>
+                    </select>
+                  </div>
+
+                  <!-- Buscador compacto de practicante -->
+                  <div class="view-search-pill">
+                    <svg
+                      class="cal-select-icon"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <circle cx="11" cy="11" r="8"></circle>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input
+                      type="text"
+                      id="input-busqueda-practicante"
+                      class="view-search-input"
+                      placeholder="Buscar practicante..."
+                      autocomplete="off"
+                      oninput="filtrarPracticantesEnPantalla(this.value)"
+                    />
+                    <button
+                      type="button"
+                      id="btn-limpiar-busqueda-p"
+                      class="view-search-clear"
+                      style="display: none"
+                      onclick="limpiarBusquedaPracticantes()"
+                      aria-label="Limpiar búsqueda"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    class="cal-v2-refresh-btn"
+                    onclick="recargarDatos()"
+                    title="Actualizar asistencias"
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"
+                      />
+                    </svg>
+                    <span>Actualizar</span>
+                  </button>
                 </div>
               </div>
             </div>
 
-            <!-- Columna Derecha: Panel Lateral ("La tabla al costado") -->
-            <div class="calendar-side-panel">
-              <div class="side-panel-header">
-                <div class="side-panel-title-wrap">
-                  <h3 id="cal-side-title">📅 Asistencia del Día</h3>
-                  <div class="side-panel-sub" id="cal-side-subtitle">
-                    Selecciona un día del calendario para ver el detalle
-                  </div>
-                </div>
-                <div class="side-panel-header-actions">
+            <!-- Barra de contexto con filtros rápidos de estado de hoy -->
+            <div class="hoy-context-bar">
+              <div class="hoy-status-pills" id="hoy-status-pills">
+                <button
+                  type="button"
+                  class="hoy-filter-pill active"
+                  data-estado="TODOS"
+                  onclick="cambiarFiltroEstadoHoy('TODOS')"
+                >
+                  Todos <span class="hoy-pill-cnt" id="hoy-cnt-todos">0</span>
+                </button>
+                <button
+                  type="button"
+                  class="hoy-filter-pill"
+                  data-estado="EN_OFICINA"
+                  onclick="cambiarFiltroEstadoHoy('EN_OFICINA')"
+                >
+                  <span class="hoy-pill-dot dot-teal"></span>
+                  En oficina
+                  <span class="hoy-pill-cnt" id="hoy-cnt-oficina">0</span>
+                </button>
+                <button
+                  type="button"
+                  class="hoy-filter-pill"
+                  data-estado="EN_ESPERA"
+                  onclick="cambiarFiltroEstadoHoy('EN_ESPERA')"
+                >
+                  <span class="hoy-pill-dot dot-slate"></span>
+                  En espera
+                  <span class="hoy-pill-cnt" id="hoy-cnt-espera">0</span>
+                </button>
+                <button
+                  type="button"
+                  class="hoy-filter-pill"
+                  data-estado="COMPLETADO"
+                  onclick="cambiarFiltroEstadoHoy('COMPLETADO')"
+                >
+                  <span class="hoy-pill-dot dot-blue"></span>
+                  Completados
+                  <span class="hoy-pill-cnt" id="hoy-cnt-completados">0</span>
+                </button>
+                <button
+                  type="button"
+                  class="hoy-filter-pill"
+                  data-estado="INCIDENCIA"
+                  onclick="cambiarFiltroEstadoHoy('INCIDENCIA')"
+                >
+                  <span class="hoy-pill-dot dot-violet"></span>
+                  Permisos / Faltas
+                  <span class="hoy-pill-cnt" id="hoy-cnt-incidencias">0</span>
+                </button>
+              </div>
+              <span
+                id="admin-contador-practicantes"
+                class="hoy-count-caption"
+              ></span>
+            </div>
+
+            <div id="grid-practicantes" class="grid-practicantes"></div>
+          </section>
+
+          <!-- PESTAÑA 2: REPORTE SEMANAL -->
+          <section id="panel-reporte" class="reporte-container hidden">
+            <div class="view-sticky-header">
+              <div class="view-sticky-header-inner">
+                <div class="view-header-left">
                   <button
                     type="button"
-                    id="btn-cal-side-clear-day"
-                    class="btn-side-clear-day hidden"
-                    onclick="limpiarDiaSeleccionadoCalendario()"
-                    title="Volver a mostrar todos los días del periodo"
+                    class="sidebar-reopen-btn"
+                    onclick="toggleSidebar()"
+                    title="Mostrar menú lateral"
+                    aria-label="Mostrar menú lateral"
                   >
-                    ✕ Todo
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <line x1="3" y1="6" x2="21" y2="6"></line>
+                      <line x1="3" y1="12" x2="21" y2="12"></line>
+                      <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
                   </button>
-                  <span class="side-count-badge" id="cal-side-count">0</span>
+                  <div class="cal-header-titles">
+                    <h2 class="cal-v2-title">Reporte Semanal</h2>
+                    <p class="cal-v2-subtitle">
+                      Balance de puntualidad y horas cumplidas de lunes a
+                      viernes.
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Navegación y selector de semanas + supervisor + exportar -->
+                <div class="cal-header-controls">
+                  <div
+                    class="cal-select-pill-wrap admin-only-control hidden"
+                    id="reporte-sup-filter-wrap"
+                  >
+                    <svg
+                      class="cal-select-icon"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"
+                      ></path>
+                      <circle cx="9" cy="7" r="4"></circle>
+                    </svg>
+                    <select
+                      id="filtro-reporte-supervisor"
+                      class="cal-v2-select"
+                      aria-label="Filtrar por supervisor"
+                      onchange="cambiarFiltroSupervisor(this.value)"
+                    >
+                      <option value="TODOS">Todos los supervisores</option>
+                    </select>
+                  </div>
+
+                  <div class="week-picker-bar">
+                    <button
+                      type="button"
+                      class="cal-v2-nav-btn"
+                      id="btn-semana-ant"
+                      onclick="navegarSemana(-1)"
+                      title="Semana anterior"
+                    >
+                      ‹
+                    </button>
+                    <div
+                      class="custom-dropdown-container"
+                      id="dropdown-semanas-container"
+                    >
+                      <button
+                        type="button"
+                        class="custom-dropdown-trigger"
+                        id="btn-dropdown-semanas"
+                        onclick="toggleDropdownSemanas(event)"
+                        title="Seleccionar semana"
+                        aria-expanded="false"
+                      >
+                        <svg
+                          class="cal-date-icon"
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                        >
+                          <rect
+                            x="3"
+                            y="4"
+                            width="18"
+                            height="18"
+                            rx="2"
+                            ry="2"
+                          ></rect>
+                          <line x1="16" y1="2" x2="16" y2="6"></line>
+                          <line x1="8" y1="2" x2="8" y2="6"></line>
+                          <line x1="3" y1="10" x2="21" y2="10"></line>
+                        </svg>
+                        <span id="label-semana-activa"
+                          >Cargando semanas...</span
+                        >
+                        <span
+                          id="spinner-dropdown-semanas"
+                          class="dropdown-inline-spinner hidden"
+                          title="Sincronizando 12 semanas en segundo plano..."
+                        ></span>
+                        <svg
+                          id="caret-dropdown-semanas"
+                          class="dropdown-caret-icon"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                        >
+                          <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                      </button>
+                      <div
+                        class="custom-dropdown-menu hidden"
+                        id="menu-semanas-dropdown"
+                      ></div>
+                    </div>
+                    <button
+                      type="button"
+                      class="cal-v2-nav-btn"
+                      id="btn-semana-sig"
+                      onclick="navegarSemana(1)"
+                      title="Semana siguiente"
+                    >
+                      ›
+                    </button>
+                    <button
+                      type="button"
+                      class="cal-v2-primary-soft-btn"
+                      id="btn-semana-hoy"
+                      onclick="irASemanaActual()"
+                      title="Volver a la semana actual"
+                    >
+                      Esta semana
+                    </button>
+                    <button
+                      type="button"
+                      class="cal-v2-refresh-btn"
+                      id="btn-exportar-csv"
+                      onclick="exportarReporteSemanalCSV()"
+                      title="Descargar reporte en formato CSV compatible con Excel"
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      >
+                        <path
+                          d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"
+                        ></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                      </svg>
+                      <span>Exportar CSV</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3 KPIs Clicables con Tooltips Blancos -->
+            <div class="cal-kpi-grid kpi-grid-3" style="margin-bottom: 18px">
+              <div class="cal-kpi-card">
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Horas trabajadas</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="kpi-horas-equipo"
+                    >0h 00m</span
+                  >
+                  <span class="cal-kpi-delta delta-blue">Semana</span>
+                </div>
+                <div class="cal-kpi-foot">
+                  Total acumulado de lunes a viernes
+                </div>
+                <div class="cal-kpi-tooltip">
+                  <strong>Horas computadas en la semana</strong>
+                  <p>
+                    Suma el tiempo registrado, permisos autorizados y feriados
+                    de todos los practicantes visibles en esta semana.
+                  </p>
                 </div>
               </div>
 
-              <div class="side-table-toolbar">
+              <div class="cal-kpi-card">
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Practicantes en reporte</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="kpi-practicantes-activos"
+                    >0</span
+                  >
+                  <span class="cal-kpi-delta delta-teal">Activos</span>
+                </div>
+                <div class="cal-kpi-foot">Según filtros seleccionados</div>
+                <div class="cal-kpi-tooltip">
+                  <strong>Dotación evaluada</strong>
+                  <p>
+                    Cantidad de practicantes incluidos en la matriz semanal
+                    actual.
+                  </p>
+                </div>
+              </div>
+
+              <div class="cal-kpi-card">
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Cumplimiento grupal</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="kpi-cumplimiento-pct"
+                    >0%</span
+                  >
+                  <span class="cal-kpi-delta delta-teal" id="kpi-cumpl-badge"
+                    >Meta semanal</span
+                  >
+                </div>
+                <div class="cal-progress-track" style="margin-top: 4px">
+                  <div
+                    id="kpi-cumplimiento-bar"
+                    class="cal-progress-fill fill-blue"
+                    style="width: 0%"
+                  ></div>
+                </div>
+                <div class="cal-kpi-tooltip">
+                  <strong>¿Cómo se calcula?</strong>
+                  <p>
+                    Relación porcentual entre las horas computadas del equipo y
+                    la meta semanal correspondiente a los días transcurridos.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="table-card v2-table-card">
+              <div class="table-header-bar">
+                <div class="table-header-left">
+                  <div class="table-header-title">Desglose por Día</div>
+                  <div class="table-header-sub">
+                    Feriados y permisos autorizados computan horas · Haz clic en
+                    cualquier día para ver detalle o editar.
+                  </div>
+                </div>
                 <div
-                  class="search-input-box search-input-box-sm"
-                  style="width: 100%"
+                  class="view-segmented-control"
+                  role="group"
+                  aria-label="Modo de vista de desglose"
                 >
+                  <button
+                    type="button"
+                    id="btn-vista-puntualidad"
+                    class="view-segment-btn active"
+                    onclick="cambiarVistaReporte('puntualidad')"
+                    title="Ver puntualidad y horas trabajadas"
+                  >
+                    <span>Puntualidad y Horas</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-vista-horarios"
+                    class="view-segment-btn"
+                    onclick="cambiarVistaReporte('horarios')"
+                    title="Ver horas exactas de entrada y salida"
+                  >
+                    <span>Entrada / Salida</span>
+                  </button>
+                </div>
+              </div>
+              <div class="cal-summary-table-wrap">
+                <table class="matrix-table">
+                  <thead>
+                    <tr>
+                      <th>Practicante</th>
+                      <th id="th-col-supervisor" class="hidden">Supervisor</th>
+                      <th>Horario</th>
+                      <th id="th-dia-0" style="text-align: center">Lun</th>
+                      <th id="th-dia-1" style="text-align: center">Mar</th>
+                      <th id="th-dia-2" style="text-align: center">Mié</th>
+                      <th id="th-dia-3" style="text-align: center">Jue</th>
+                      <th id="th-dia-4" style="text-align: center">Vie</th>
+                      <th>Total Semana</th>
+                      <th>Meta</th>
+                      <th>Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabla-semanal-body"></tbody>
+                  <tfoot id="tabla-semanal-foot"></tfoot>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- PESTAÑA 3: GESTIÓN DE USUARIOS Y PRACTICANTES (ADMINISTRADOR) -->
+          <section id="panel-usuarios" class="hidden">
+            <div class="view-sticky-header">
+              <div class="view-sticky-header-inner">
+                <div class="view-header-left">
+                  <button
+                    type="button"
+                    class="sidebar-reopen-btn"
+                    onclick="toggleSidebar()"
+                    title="Mostrar menú lateral"
+                    aria-label="Mostrar menú lateral"
+                  >
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <line x1="3" y1="6" x2="21" y2="6"></line>
+                      <line x1="3" y1="12" x2="21" y2="12"></line>
+                      <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                  </button>
+                  <div class="cal-header-titles">
+                    <h2 class="cal-v2-title">Usuarios y Practicantes</h2>
+                    <p class="cal-v2-subtitle" id="usuarios-subtitulo-oficina">
+                      Administradores, supervisores y practicantes de tu
+                      oficina.
+                    </p>
+                  </div>
+                </div>
+                <div class="cal-header-controls">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    onclick="abrirModalGestionUsuario('crear')"
+                  >
+                    + Nuevo Usuario
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-v2-primary-soft-btn"
+                    onclick="abrirModalGestionPracticante('crear')"
+                  >
+                    + Nuevo Practicante
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-v2-refresh-btn"
+                    onclick="cargarGestionUsuarios(true)"
+                    title="Actualizar listado"
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"
+                      />
+                    </svg>
+                    <span>Actualizar</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3 KPIs clicables (filtran directamente al grupo) -->
+            <div class="cal-kpi-grid kpi-grid-3" style="margin-bottom: 18px">
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="cambiarFiltroGrupoUsuarios('ADMINS')"
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Administradores</span>
+                  <span class="cal-kpi-arrow">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="usuarios-kpi-admins">0</span>
+                  <span class="cal-kpi-delta delta-blue">Gestión</span>
+                </div>
+                <div class="cal-kpi-foot" id="usuarios-kpi-admins-sub">
+                  Administradores activos
+                </div>
+                <div class="cal-kpi-tooltip">
+                  <strong>Administradores</strong>
+                  <p>
+                    Cuentas con acceso completo a Resumen, Calendario y gestión
+                    de usuarios. Haz clic para filtrar este grupo.
+                  </p>
+                </div>
+              </div>
+
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="cambiarFiltroGrupoUsuarios('OTROS')"
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Supervisores y Operativo</span>
+                  <span class="cal-kpi-arrow">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="usuarios-kpi-otros">0</span>
+                  <span class="cal-kpi-delta delta-slate">Supervisión</span>
+                </div>
+                <div class="cal-kpi-foot" id="usuarios-kpi-otros-sub">
+                  Auxiliares, ejecutivos y supervisores
+                </div>
+                <div class="cal-kpi-tooltip">
+                  <strong>Personal Supervisor</strong>
+                  <p>
+                    Usuarios encargados del control diario de asistencia de sus
+                    practicantes asignados. Haz clic para filtrarlos.
+                  </p>
+                </div>
+              </div>
+
+              <div
+                class="cal-kpi-card"
+                role="button"
+                tabindex="0"
+                onclick="cambiarFiltroGrupoUsuarios('PRACTICANTES')"
+              >
+                <div class="cal-kpi-top">
+                  <span class="cal-kpi-label">Practicantes</span>
+                  <span class="cal-kpi-arrow">→</span>
+                </div>
+                <div class="cal-kpi-value-row">
+                  <span class="cal-kpi-value" id="usuarios-kpi-practicantes"
+                    >0</span
+                  >
+                  <span class="cal-kpi-delta delta-teal">Activos</span>
+                </div>
+                <div class="cal-kpi-foot" id="usuarios-kpi-practicantes-sub">
+                  Practicantes activos en oficina
+                </div>
+                <div class="cal-kpi-tooltip">
+                  <strong>Practicantes registrados</strong>
+                  <p>
+                    Practicantes con horario oficial y meta diaria configurada.
+                    Haz clic para ver únicamente su listado.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Barra de filtros minimalista -->
+            <div class="usuarios-toolbar">
+              <div class="usuarios-toolbar-left">
+                <div class="view-search-pill usuarios-search-pill">
                   <svg
-                    class="search-icon"
+                    class="cal-select-icon"
                     width="14"
                     height="14"
                     viewBox="0 0 24 24"
@@ -918,832 +2157,229 @@
                   </svg>
                   <input
                     type="text"
-                    id="cal-side-search-input"
-                    class="form-control form-control-sm"
-                    placeholder="Buscar practicante en este periodo..."
-                    oninput="filtrarListaCostadoCalendario(this.value)"
+                    id="usuarios-busqueda-input"
+                    class="view-search-input"
+                    placeholder="Buscar por nombre, rol o supervisor..."
+                    autocomplete="off"
+                    oninput="filtrarGestionUsuarios()"
                   />
                   <button
                     type="button"
-                    id="cal-side-clear-search"
-                    class="search-clear-btn"
+                    id="btn-limpiar-busqueda-usuarios"
+                    class="view-search-clear"
                     style="display: none"
-                    onclick="limpiarBusquedaCostadoCalendario()"
+                    onclick="limpiarBusquedaGestionUsuarios()"
+                    aria-label="Limpiar búsqueda"
                   >
                     ✕
                   </button>
                 </div>
 
-                <!-- Controles de Agrupación y Ordenamiento -->
-                <div class="side-controls-row">
-                  <select
-                    id="cal-side-group-by"
-                    class="form-control form-control-sm side-control-select"
-                    onchange="cambiarAgrupacionCostadoCalendario(this.value)"
-                    title="Agrupar registros mostrados"
+                <div class="usuarios-group-pills" id="usuarios-group-pills">
+                  <button
+                    type="button"
+                    class="cal-preset-btn active"
+                    data-grupo="TODOS"
+                    onclick="cambiarFiltroGrupoUsuarios('TODOS')"
                   >
-                    <option value="DIA">Agrupar: Por Día</option>
-                    <option value="PRACTICANTE">
-                      Agrupar: Por Practicante
-                    </option>
-                    <option value="SUPERVISOR">Agrupar: Por Supervisor</option>
-                    <option value="ESTADO">Agrupar: Por Estado</option>
-                    <option value="NINGUNO">Agrupar: Sin agrupar</option>
-                  </select>
-                  <select
-                    id="cal-side-sort-by"
-                    class="form-control form-control-sm side-control-select"
-                    onchange="cambiarOrdenCostadoCalendario(this.value)"
-                    title="Ordenar registros dentro de cada grupo"
+                    Todos
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-preset-btn"
+                    data-grupo="ADMINS"
+                    onclick="cambiarFiltroGrupoUsuarios('ADMINS')"
                   >
-                    <option value="FECHA_DESC">Orden: Más reciente</option>
-                    <option value="FECHA_ASC">Orden: Más antiguo</option>
-                    <option value="NOMBRE_ASC">Orden: Nombre (A–Z)</option>
-                    <option value="NOMBRE_DESC">Orden: Nombre (Z–A)</option>
-                    <option value="HORAS_ASC">Orden: Menor horas</option>
-                    <option value="TARDANZA_DESC">Orden: Mayor tardanza</option>
-                    <option value="ALERTAS">Orden: Alertas primero</option>
-                  </select>
+                    Administradores
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-preset-btn"
+                    data-grupo="OTROS"
+                    onclick="cambiarFiltroGrupoUsuarios('OTROS')"
+                  >
+                    Supervisores
+                  </button>
+                  <button
+                    type="button"
+                    class="cal-preset-btn"
+                    data-grupo="PRACTICANTES"
+                    onclick="cambiarFiltroGrupoUsuarios('PRACTICANTES')"
+                  >
+                    Practicantes
+                  </button>
                 </div>
               </div>
 
-              <!-- Listado de tarjetas de practicantes en la fecha -->
-              <div
-                class="side-practicantes-list"
-                id="cal-side-practicantes-list"
-              >
-                <!-- Tarjetas inyectadas dinámicamente -->
-              </div>
-            </div>
-          </div>
-
-          <!-- Tabla Resumen Consolidada por Practicante (Debajo del Calendario) -->
-          <div class="table-card cal-summary-card" id="cal-summary-section">
-            <div class="table-header-bar cal-summary-header">
-              <div class="table-header-left">
-                <div class="table-header-title cal-summary-title-row">
-                  <span>Resumen por Practicante</span>
-                  <span
-                    id="cal-summary-period-badge"
-                    class="cal-summary-period-badge"
-                    >Mes actual</span
-                  >
-                </div>
-                <div class="table-header-sub" id="cal-summary-subtitle">
-                  Haz clic en un practicante para aislar sus registros en el
-                  calendario • Clic en columnas para ordenar
-                </div>
-              </div>
-              <div class="cal-summary-header-right">
-                <span id="cal-summary-days-pill" class="cal-summary-days-pill"
-                  >0 días hábiles</span
-                >
-                <button
-                  type="button"
-                  id="btn-cal-clear-drilldown-table"
-                  class="btn btn-outline btn-sm hidden"
-                  onclick="limpiarDrilldownCalendario()"
-                >
-                  ✕ Ver todos
-                </button>
-              </div>
-            </div>
-
-            <div class="cal-summary-table-wrap">
-              <table class="matrix-table cal-summary-table">
-                <thead>
-                  <tr>
-                    <th
-                      class="sortable-th"
-                      data-sort="nombre"
-                      onclick="ordenarTablaResumenCalendario('nombre')"
-                    >
-                      Practicante <span class="sort-indicator"></span>
-                    </th>
-                    <th
-                      class="sortable-th"
-                      data-sort="supervisor"
-                      onclick="ordenarTablaResumenCalendario('supervisor')"
-                    >
-                      Supervisor <span class="sort-indicator"></span>
-                    </th>
-                    <th
-                      class="sortable-th text-center"
-                      data-sort="aTiempo"
-                      onclick="ordenarTablaResumenCalendario('aTiempo')"
-                      title="Llegadas temprano sumando tolerancias (margen 5 min)"
-                    >
-                      A Tiempo <span class="sort-indicator"></span>
-                    </th>
-                    <th
-                      class="sortable-th text-center"
-                      data-sort="tardanzas"
-                      onclick="ordenarTablaResumenCalendario('tardanzas')"
-                    >
-                      Tardanzas <span class="sort-indicator"></span>
-                    </th>
-                    <th
-                      class="sortable-th text-center"
-                      data-sort="faltas"
-                      onclick="ordenarTablaResumenCalendario('faltas')"
-                    >
-                      Faltas <span class="sort-indicator"></span>
-                    </th>
-                    <th
-                      class="sortable-th text-center"
-                      data-sort="permisos"
-                      onclick="ordenarTablaResumenCalendario('permisos')"
-                    >
-                      Permisos <span class="sort-indicator"></span>
-                    </th>
-                    <th
-                      class="sortable-th text-center"
-                      data-sort="subtotal"
-                      onclick="ordenarTablaResumenCalendario('subtotal')"
-                      title="Horas computadas en el periodo (incluye permisos autorizados y feriados)"
-                    >
-                      Subtotal Horas <span class="sort-indicator"></span>
-                    </th>
-                    <th
-                      class="sortable-th text-center"
-                      data-sort="meta"
-                      onclick="ordenarTablaResumenCalendario('meta')"
-                      title="Días hábiles Lun–Vie transcurridos dentro del rango × meta diaria"
-                    >
-                      Meta <span class="sort-indicator"></span>
-                    </th>
-                    <th
-                      class="sortable-th text-center"
-                      data-sort="balance"
-                      onclick="ordenarTablaResumenCalendario('balance')"
-                      title="Diferencia entre Subtotal Horas y Meta"
-                    >
-                      Balance <span class="sort-indicator"></span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody id="tabla-calendario-resumen-body"></tbody>
-                <tfoot id="tabla-calendario-resumen-foot"></tfoot>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- PESTAÑA 1: ASISTENCIA DE HOY -->
-        <section id="panel-hoy">
-          <div class="dashboard-header">
-            <h2 class="section-title">Asistencia de Hoy</h2>
-            <p class="section-desc">
-              Control inmediato de entradas y salidas para la jornada de hoy.
-            </p>
-          </div>
-
-          <div id="grid-practicantes" class="grid-practicantes"></div>
-        </section>
-
-        <!-- PESTAÑA 2: REPORTE SEMANAL -->
-        <section id="panel-reporte" class="reporte-container hidden">
-          <div class="dashboard-header dashboard-header-with-actions">
-            <div>
-              <h2 class="section-title">Balance Semanal (Lunes a Viernes)</h2>
-              <p class="section-desc">
-                Auditoría de puntualidad, horas cumplidas y balance por semana.
-              </p>
-            </div>
-
-            <!-- Navegación y selector de semanas dinámico -->
-            <div class="week-picker-bar">
-              <button
-                class="btn btn-outline btn-sm"
-                id="btn-semana-ant"
-                onclick="navegarSemana(-1)"
-                title="Semana anterior"
-              >
-                ◀ Anterior
-              </button>
-              <div
-                class="custom-dropdown-container"
-                id="dropdown-semanas-container"
-              >
-                <button
-                  type="button"
-                  class="custom-dropdown-trigger"
-                  id="btn-dropdown-semanas"
-                  onclick="toggleDropdownSemanas(event)"
-                  title="Seleccionar semana"
-                  aria-expanded="false"
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.2"
-                  >
-                    <rect
-                      x="3"
-                      y="4"
-                      width="18"
-                      height="18"
-                      rx="2"
-                      ry="2"
-                    ></rect>
-                    <line x1="16" y1="2" x2="16" y2="6"></line>
-                    <line x1="8" y1="2" x2="8" y2="6"></line>
-                    <line x1="3" y1="10" x2="21" y2="10"></line>
-                  </svg>
-                  <span id="label-semana-activa">Cargando semanas...</span>
-                  <span
-                    id="spinner-dropdown-semanas"
-                    class="dropdown-inline-spinner hidden"
-                    title="Sincronizando 12 semanas en segundo plano..."
-                  ></span>
-                  <svg
-                    id="caret-dropdown-semanas"
-                    class="dropdown-caret-icon"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.5"
-                  >
-                    <polyline points="6 9 12 15 18 9"></polyline>
-                  </svg>
-                </button>
+              <div class="usuarios-toolbar-right">
                 <div
-                  class="custom-dropdown-menu hidden"
-                  id="menu-semanas-dropdown"
+                  id="usuarios-filtro-oficina-wrap"
+                  class="cal-select-pill-wrap hidden"
                 >
-                  <!-- Se puebla dinámicamente -->
-                </div>
-              </div>
-              <button
-                class="btn btn-outline btn-sm"
-                id="btn-semana-sig"
-                onclick="navegarSemana(1)"
-                title="Semana siguiente"
-              >
-                Siguiente ▶
-              </button>
-              <button
-                class="btn btn-primary btn-sm"
-                id="btn-semana-hoy"
-                onclick="irASemanaActual()"
-                title="Volver a la semana actual"
-              >
-                Esta semana
-              </button>
-              <button
-                class="btn btn-outline btn-sm"
-                id="btn-exportar-csv"
-                onclick="exportarReporteSemanalCSV()"
-                title="Descargar reporte en formato CSV compatible con Excel"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
-                Exportar CSV
-              </button>
-            </div>
-          </div>
-
-          <div class="kpi-row">
-            <div class="kpi-card">
-              <div class="kpi-icon">
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <polyline points="12 6 12 12 16 14"></polyline>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="kpi-horas-equipo">--h --m</div>
-                <div class="kpi-label">Horas trabajadas en la semana</div>
-              </div>
-            </div>
-
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #ecfdf5;
-                  color: #10b981;
-                  border-color: #a7f3d0;
-                "
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                  <circle cx="9" cy="7" r="4"></circle>
-                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="kpi-practicantes-activos">0</div>
-                <div class="kpi-label">Practicantes a cargo</div>
-              </div>
-            </div>
-
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #eff6ff;
-                  color: #2563eb;
-                  border-color: #bfdbfe;
-                "
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-                  <polyline points="22 4 12 14.01 9 11.01"></polyline>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="kpi-cumplimiento-pct">0%</div>
-                <div class="kpi-label">Cumplimiento grupal de metas</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="table-card">
-            <div class="table-header-bar">
-              <div class="table-header-left">
-                <div class="table-header-title">Desglose Detallado por Día</div>
-                <div class="table-header-sub">
-                  Feriados y permisos autorizados computan horas como cumplidas
-                  • Haz clic en un tag de Puntualidad y Horas para ver detalle o
-                  editar
-                </div>
-              </div>
-              <div
-                class="view-segmented-control"
-                role="group"
-                aria-label="Modo de vista de desglose"
-              >
-                <button
-                  type="button"
-                  id="btn-vista-puntualidad"
-                  class="view-segment-btn active"
-                  onclick="cambiarVistaReporte('puntualidad')"
-                  title="Ver puntualidad y horas trabajadas"
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.2"
+                  <select
+                    id="usuarios-filtro-oficina"
+                    class="cal-v2-select"
+                    onchange="filtrarGestionUsuarios()"
                   >
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <polyline points="12 6 12 12 16 14"></polyline>
-                  </svg>
-                  <span>Puntualidad y Horas</span>
-                </button>
-                <button
-                  type="button"
-                  id="btn-vista-horarios"
-                  class="view-segment-btn"
-                  onclick="cambiarVistaReporte('horarios')"
-                  title="Ver horas exactas de entrada y salida"
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.2"
+                    <option value="TODAS">Todas las oficinas</option>
+                  </select>
+                </div>
+
+                <div class="cal-select-pill-wrap">
+                  <select
+                    id="usuarios-filtro-estado"
+                    class="cal-v2-select"
+                    onchange="filtrarGestionUsuarios()"
                   >
-                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
-                    <polyline points="10 17 15 12 10 7"></polyline>
-                    <line x1="15" y1="12" x2="3" y2="12"></line>
-                  </svg>
-                  <span>Entrada / Salida</span>
-                </button>
-              </div>
-            </div>
-            <table class="matrix-table">
-              <thead>
-                <tr>
-                  <th>Practicante</th>
-                  <th id="th-col-supervisor" class="hidden">Supervisor</th>
-                  <th>Horario</th>
-                  <th id="th-dia-0" style="text-align: center">Lun</th>
-                  <th id="th-dia-1" style="text-align: center">Mar</th>
-                  <th id="th-dia-2" style="text-align: center">Mié</th>
-                  <th id="th-dia-3" style="text-align: center">Jue</th>
-                  <th id="th-dia-4" style="text-align: center">Vie</th>
-                  <th>Total Semana</th>
-                  <th>Meta</th>
-                  <th>Balance</th>
-                </tr>
-              </thead>
-              <tbody id="tabla-semanal-body"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <!-- PESTAÑA 3: GESTIÓN DE USUARIOS Y PRACTICANTES (ADMINISTRADOR) -->
-        <section id="panel-usuarios" class="hidden">
-          <div class="dashboard-header dashboard-header-with-actions">
-            <div>
-              <h2 class="section-title">Gestión de Usuarios y Practicantes</h2>
-              <p class="section-desc" id="usuarios-subtitulo-oficina">
-                Control de administradores, personal supervisor y practicantes de tu oficina.
-              </p>
-            </div>
-            <div class="usuarios-header-actions">
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                onclick="abrirModalGestionUsuario('crear')"
-              >
-                + Nuevo Usuario
-              </button>
-              <button
-                type="button"
-                class="btn btn-outline btn-sm"
-                onclick="abrirModalGestionPracticante('crear')"
-              >
-                + Nuevo Practicante
-              </button>
-              <button
-                type="button"
-                class="btn btn-outline btn-sm"
-                onclick="cargarGestionUsuarios(true)"
-                title="Actualizar listado de usuarios y practicantes"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"
-                  />
-                </svg>
-                Sincronizar
-              </button>
-            </div>
-          </div>
-
-          <!-- 3 KPIs rápidos por grupo -->
-          <div class="kpi-row">
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #f4ecf8;
-                  color: var(--brand-morado);
-                  border-color: #e9d5ff;
-                "
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="usuarios-kpi-admins">0</div>
-                <div class="kpi-label" id="usuarios-kpi-admins-sub">
-                  Administradores activos
+                    <option value="ACTIVO">Estado: Activos</option>
+                    <option value="INACTIVO">Estado: Inactivos</option>
+                    <option value="TODOS">Estado: Todos</option>
+                  </select>
                 </div>
               </div>
             </div>
 
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #eff6ff;
-                  color: #2563eb;
-                  border-color: #bfdbfe;
-                "
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                  <circle cx="9" cy="7" r="4"></circle>
-                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="usuarios-kpi-otros">0</div>
-                <div class="kpi-label" id="usuarios-kpi-otros-sub">
-                  Supervisores / Auxiliares / Ejecutivos
-                </div>
-              </div>
+            <!-- Estado de carga -->
+            <div id="usuarios-loading-box" class="usuarios-loading-box hidden">
+              <span class="sync-spinner"></span>
+              <span>Consultando usuarios y practicantes...</span>
             </div>
 
-            <div class="kpi-card">
-              <div
-                class="kpi-icon"
-                style="
-                  background: #ecfdf5;
-                  color: #10b981;
-                  border-color: #a7f3d0;
-                "
-              >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
-                  <path d="M6 12v5c3 3 9 3 12 0v-5"></path>
-                </svg>
-              </div>
-              <div>
-                <div class="kpi-val" id="usuarios-kpi-practicantes">0</div>
-                <div class="kpi-label" id="usuarios-kpi-practicantes-sub">
-                  Practicantes activos
+            <!-- GRUPO 1: ADMINISTRADORES -->
+            <div
+              id="bloque-grupo-admins"
+              class="table-card v2-table-card usuarios-group-card"
+            >
+              <div class="table-header-bar">
+                <div class="table-header-left">
+                  <div class="table-header-title usuarios-group-title-row">
+                    <span>Administradores</span>
+                    <span id="badge-count-admins" class="usuarios-count-badge"
+                      >0</span
+                    >
+                  </div>
+                  <div class="table-header-sub">
+                    Usuarios con acceso administrativo en la oficina
+                  </div>
                 </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Barra de filtros del módulo de usuarios -->
-          <div class="usuarios-toolbar">
-            <div class="usuarios-toolbar-left">
-              <div class="search-input-box search-input-box-sm usuarios-search-box">
-                <svg
-                  class="search-icon"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <circle cx="11" cy="11" r="8"></circle>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                </svg>
-                <input
-                  type="text"
-                  id="usuarios-busqueda-input"
-                  class="form-control form-control-sm"
-                  placeholder="Buscar por nombre, usuario/cargo, ID, rol o supervisor..."
-                  autocomplete="off"
-                  oninput="filtrarGestionUsuarios()"
-                />
                 <button
                   type="button"
-                  id="btn-limpiar-busqueda-usuarios"
-                  class="search-clear-btn"
-                  style="display: none"
-                  onclick="limpiarBusquedaGestionUsuarios()"
+                  class="cal-v2-secondary-btn"
+                  onclick="abrirModalGestionUsuario('crear', 'Administrador')"
                 >
-                  ✕
+                  + Agregar Administrador
                 </button>
               </div>
+              <div class="usuarios-table-wrap">
+                <table class="matrix-table usuarios-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Nombre</th>
+                      <th>Usuario / Cargo</th>
+                      <th class="col-usuarios-oficina hidden">Oficina</th>
+                      <th class="text-center">Practicantes</th>
+                      <th class="text-center">Estado</th>
+                      <th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabla-usuarios-admins-body"></tbody>
+                </table>
+              </div>
+            </div>
 
-              <div class="usuarios-group-pills" id="usuarios-group-pills">
+            <!-- GRUPO 2: SUPERVISORES / OTROS USUARIOS -->
+            <div
+              id="bloque-grupo-otros"
+              class="table-card v2-table-card usuarios-group-card"
+            >
+              <div class="table-header-bar">
+                <div class="table-header-left">
+                  <div class="table-header-title usuarios-group-title-row">
+                    <span>Supervisores y Personal Operativo</span>
+                    <span id="badge-count-otros" class="usuarios-count-badge"
+                      >0</span
+                    >
+                  </div>
+                  <div class="table-header-sub">
+                    Auxiliares, ejecutivos y supervisores encargados de equipos
+                  </div>
+                </div>
                 <button
                   type="button"
-                  class="cal-preset-btn active"
-                  data-grupo="TODOS"
-                  onclick="cambiarFiltroGrupoUsuarios('TODOS')"
+                  class="cal-v2-secondary-btn"
+                  onclick="abrirModalGestionUsuario('crear', 'Auxiliar')"
                 >
-                  Todos los grupos
+                  + Agregar Usuario
                 </button>
+              </div>
+              <div class="usuarios-table-wrap">
+                <table class="matrix-table usuarios-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Nombre</th>
+                      <th>Usuario / Cargo</th>
+                      <th class="text-center">Rol</th>
+                      <th class="col-usuarios-oficina hidden">Oficina</th>
+                      <th class="text-center">Practicantes</th>
+                      <th class="text-center">Estado</th>
+                      <th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabla-usuarios-otros-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- GRUPO 3: PRACTICANTES DE LA OFICINA -->
+            <div
+              id="bloque-grupo-practicantes"
+              class="table-card v2-table-card usuarios-group-card"
+            >
+              <div class="table-header-bar">
+                <div class="table-header-left">
+                  <div class="table-header-title usuarios-group-title-row">
+                    <span>Practicantes</span>
+                    <span
+                      id="badge-count-practicantes"
+                      class="usuarios-count-badge"
+                      >0</span
+                    >
+                  </div>
+                  <div class="table-header-sub">
+                    Horarios oficiales, supervisores asignados y meta diaria
+                  </div>
+                </div>
                 <button
                   type="button"
-                  class="cal-preset-btn"
-                  data-grupo="ADMINS"
-                  onclick="cambiarFiltroGrupoUsuarios('ADMINS')"
+                  class="cal-v2-secondary-btn"
+                  onclick="abrirModalGestionPracticante('crear')"
                 >
-                  Administradores
-                </button>
-                <button
-                  type="button"
-                  class="cal-preset-btn"
-                  data-grupo="OTROS"
-                  onclick="cambiarFiltroGrupoUsuarios('OTROS')"
-                >
-                  Supervisores / Otros
-                </button>
-                <button
-                  type="button"
-                  class="cal-preset-btn"
-                  data-grupo="PRACTICANTES"
-                  onclick="cambiarFiltroGrupoUsuarios('PRACTICANTES')"
-                >
-                  Practicantes
+                  + Agregar Practicante
                 </button>
               </div>
-            </div>
-
-            <div class="usuarios-toolbar-right">
-              <div
-                id="usuarios-filtro-oficina-wrap"
-                class="cal-filter-group hidden"
-              >
-                <span class="cal-filter-label">Oficina:</span>
-                <select
-                  id="usuarios-filtro-oficina"
-                  class="form-control form-control-sm cal-select-filter"
-                  onchange="filtrarGestionUsuarios()"
-                >
-                  <option value="TODAS">Todas las Oficinas</option>
-                </select>
-              </div>
-
-              <div class="cal-filter-group">
-                <span class="cal-filter-label">Estado:</span>
-                <select
-                  id="usuarios-filtro-estado"
-                  class="form-control form-control-sm cal-select-filter"
-                  onchange="filtrarGestionUsuarios()"
-                >
-                  <option value="ACTIVO">Activos</option>
-                  <option value="INACTIVO">Inactivos</option>
-                  <option value="TODOS">Todos</option>
-                </select>
+              <div class="usuarios-table-wrap">
+                <table class="matrix-table usuarios-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Practicante</th>
+                      <th>Supervisor Asignado</th>
+                      <th class="text-center">Horario Oficial</th>
+                      <th class="text-center">Meta Diaria</th>
+                      <th class="col-usuarios-oficina hidden">Oficina</th>
+                      <th class="text-center">Estado</th>
+                      <th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabla-usuarios-practicantes-body"></tbody>
+                </table>
               </div>
             </div>
-          </div>
-
-          <!-- Estado de carga -->
-          <div id="usuarios-loading-box" class="usuarios-loading-box hidden">
-            <span class="sync-spinner"></span>
-            <span>Cargando usuarios y practicantes desde Google Sheets...</span>
-          </div>
-
-          <!-- GRUPO 1: ADMINISTRADORES -->
-          <div id="bloque-grupo-admins" class="table-card usuarios-group-card">
-            <div class="table-header-bar">
-              <div class="table-header-left">
-                <div class="table-header-title usuarios-group-title-row">
-                  <span>Administradores</span>
-                  <span id="badge-count-admins" class="usuarios-count-badge">0</span>
-                </div>
-                <div class="table-header-sub">
-                  Usuarios con rol Administrador en la oficina
-                </div>
-              </div>
-              <button
-                type="button"
-                class="btn btn-outline btn-sm"
-                onclick="abrirModalGestionUsuario('crear', 'Administrador')"
-              >
-                + Agregar Administrador
-              </button>
-            </div>
-            <div class="usuarios-table-wrap">
-              <table class="matrix-table usuarios-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Nombre</th>
-                    <th>Usuario / Cargo</th>
-                    <th class="col-usuarios-oficina hidden">Oficina</th>
-                    <th class="text-center">Practicantes</th>
-                    <th class="text-center">Estado</th>
-                    <th class="text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody id="tabla-usuarios-admins-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- GRUPO 2: SUPERVISORES / OTROS USUARIOS -->
-          <div id="bloque-grupo-otros" class="table-card usuarios-group-card">
-            <div class="table-header-bar">
-              <div class="table-header-left">
-                <div class="table-header-title usuarios-group-title-row">
-                  <span>Supervisores y Personal Operativo</span>
-                  <span id="badge-count-otros" class="usuarios-count-badge">0</span>
-                </div>
-                <div class="table-header-sub">
-                  Auxiliares, Ejecutivos y Supervisores encargados de practicantes
-                </div>
-              </div>
-              <button
-                type="button"
-                class="btn btn-outline btn-sm"
-                onclick="abrirModalGestionUsuario('crear', 'Auxiliar')"
-              >
-                + Agregar Usuario
-              </button>
-            </div>
-            <div class="usuarios-table-wrap">
-              <table class="matrix-table usuarios-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Nombre</th>
-                    <th>Usuario / Cargo</th>
-                    <th class="text-center">Rol</th>
-                    <th class="col-usuarios-oficina hidden">Oficina</th>
-                    <th class="text-center">Practicantes</th>
-                    <th class="text-center">Estado</th>
-                    <th class="text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody id="tabla-usuarios-otros-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- GRUPO 3: PRACTICANTES DE LA OFICINA -->
-          <div
-            id="bloque-grupo-practicantes"
-            class="table-card usuarios-group-card"
-          >
-            <div class="table-header-bar">
-              <div class="table-header-left">
-                <div class="table-header-title usuarios-group-title-row">
-                  <span>Practicantes de la Oficina</span>
-                  <span
-                    id="badge-count-practicantes"
-                    class="usuarios-count-badge"
-                    >0</span
-                  >
-                </div>
-                <div class="table-header-sub">
-                  Practicantes asignados, horarios oficiales y meta diaria
-                </div>
-              </div>
-              <button
-                type="button"
-                class="btn btn-outline btn-sm"
-                onclick="abrirModalGestionPracticante('crear')"
-              >
-                + Agregar Practicante
-              </button>
-            </div>
-            <div class="usuarios-table-wrap">
-              <table class="matrix-table usuarios-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Practicante</th>
-                    <th>Supervisor Asignado</th>
-                    <th class="text-center">Horario Oficial</th>
-                    <th class="text-center">Meta Diaria</th>
-                    <th class="col-usuarios-oficina hidden">Oficina</th>
-                    <th class="text-center">Estado</th>
-                    <th class="text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody id="tabla-usuarios-practicantes-body"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-      </main>
+          </section>
+        </main>
+      </div>
     </div>
 
     <!-- Modal Anular -->
@@ -2165,12 +2801,17 @@
           </button>
         </div>
 
-        <form id="form-gestion-usuario" onsubmit="guardarUsuarioSupervisor(event)">
+        <form
+          id="form-gestion-usuario"
+          onsubmit="guardarUsuarioSupervisor(event)"
+        >
           <input type="hidden" id="usr-form-modo" value="crear" />
           <input type="hidden" id="usr-form-id" value="" />
 
           <div class="form-group">
-            <label for="usr-form-nombre">Nombre completo <span style="color:#dc2626">*</span>:</label>
+            <label for="usr-form-nombre"
+              >Nombre completo <span style="color: #dc2626">*</span>:</label
+            >
             <input
               type="text"
               id="usr-form-nombre"
@@ -2181,7 +2822,10 @@
           </div>
 
           <div class="form-group">
-            <label for="usr-form-usuario">Usuario / Cargo en Login <span style="color:#dc2626">*</span>:</label>
+            <label for="usr-form-usuario"
+              >Usuario / Cargo en Login
+              <span style="color: #dc2626">*</span>:</label
+            >
             <input
               type="text"
               id="usr-form-usuario"
@@ -2190,13 +2834,16 @@
               required
             />
             <small class="form-hint-text">
-              Puede repetirse entre distintas personas; el sistema identifica cada cuenta de forma única por su ID.
+              Puede repetirse entre distintas personas; el sistema identifica
+              cada cuenta de forma única por su ID.
             </small>
           </div>
 
           <div class="modal-form-grid-2">
             <div class="form-group">
-              <label for="usr-form-rol">Rol <span style="color:#dc2626">*</span>:</label>
+              <label for="usr-form-rol"
+                >Rol <span style="color: #dc2626">*</span>:</label
+              >
               <select id="usr-form-rol" class="form-control" required>
                 <option value="Auxiliar">Auxiliar</option>
                 <option value="Ejecutivo">Ejecutivo</option>
@@ -2228,7 +2875,10 @@
           </div>
 
           <div class="form-group" id="usr-form-password-group">
-            <label for="usr-form-password">Contraseña inicial (mínimo 6 caracteres) <span style="color:#dc2626">*</span>:</label>
+            <label for="usr-form-password"
+              >Contraseña inicial (mínimo 6 caracteres)
+              <span style="color: #dc2626">*</span>:</label
+            >
             <input
               type="password"
               id="usr-form-password"
@@ -2239,7 +2889,11 @@
             />
           </div>
 
-          <div id="usr-form-warning-equipo" class="incidencia-helper-box no-computa hidden" style="margin-bottom: 12px"></div>
+          <div
+            id="usr-form-warning-equipo"
+            class="incidencia-helper-box no-computa hidden"
+            style="margin-bottom: 12px"
+          ></div>
 
           <div class="modal-actions">
             <button
@@ -2281,10 +2935,15 @@
           </button>
         </div>
 
-        <form id="form-reset-password" onsubmit="ejecutarResetPasswordUsuario(event)">
+        <form
+          id="form-reset-password"
+          onsubmit="ejecutarResetPasswordUsuario(event)"
+        >
           <input type="hidden" id="reset-pass-id" value="" />
           <div class="form-group">
-            <label for="reset-pass-nueva">Nueva contraseña (mínimo 6 caracteres):</label>
+            <label for="reset-pass-nueva"
+              >Nueva contraseña (mínimo 6 caracteres):</label
+            >
             <input
               type="password"
               id="reset-pass-nueva"
@@ -2335,9 +2994,12 @@
       <div class="modal-window">
         <div class="modal-header-with-close">
           <div>
-            <h3 class="modal-title" id="modal-practicante-titulo">Nuevo Practicante</h3>
+            <h3 class="modal-title" id="modal-practicante-titulo">
+              Nuevo Practicante
+            </h3>
             <p class="modal-desc" id="modal-practicante-subtitulo">
-              Configura los datos, supervisor asignado y horario oficial del practicante.
+              Configura los datos, supervisor asignado y horario oficial del
+              practicante.
             </p>
           </div>
           <button
@@ -2350,12 +3012,18 @@
           </button>
         </div>
 
-        <form id="form-gestion-practicante" onsubmit="guardarPracticanteGestion(event)">
+        <form
+          id="form-gestion-practicante"
+          onsubmit="guardarPracticanteGestion(event)"
+        >
           <input type="hidden" id="prac-form-modo" value="crear" />
           <input type="hidden" id="prac-form-id" value="" />
 
           <div class="form-group">
-            <label for="prac-form-nombre">Nombre del Practicante <span style="color:#dc2626">*</span>:</label>
+            <label for="prac-form-nombre"
+              >Nombre del Practicante
+              <span style="color: #dc2626">*</span>:</label
+            >
             <input
               type="text"
               id="prac-form-nombre"
@@ -2379,7 +3047,9 @@
           </div>
 
           <div class="form-group">
-            <label for="prac-form-supervisor">Supervisor Asignado <span style="color:#dc2626">*</span>:</label>
+            <label for="prac-form-supervisor"
+              >Supervisor Asignado <span style="color: #dc2626">*</span>:</label
+            >
             <select id="prac-form-supervisor" class="form-control" required>
               <option value="">Seleccionar supervisor...</option>
             </select>
@@ -2387,7 +3057,10 @@
 
           <div class="modal-form-grid-2">
             <div class="form-group">
-              <label for="prac-form-entrada">Hora Entrada Oficial <span style="color:#dc2626">*</span>:</label>
+              <label for="prac-form-entrada"
+                >Hora Entrada Oficial
+                <span style="color: #dc2626">*</span>:</label
+              >
               <input
                 type="time"
                 id="prac-form-entrada"
@@ -2399,7 +3072,10 @@
             </div>
 
             <div class="form-group">
-              <label for="prac-form-salida">Hora Salida Oficial <span style="color:#dc2626">*</span>:</label>
+              <label for="prac-form-salida"
+                >Hora Salida Oficial
+                <span style="color: #dc2626">*</span>:</label
+              >
               <input
                 type="time"
                 id="prac-form-salida"
@@ -2455,6 +3131,372 @@
       </div>
     </div>
 
+    <!-- Modal Ejecutivo: Reporte de Cumplimiento y Descuentos para Practicantes -->
+    <div
+      id="modal-reporte-descuentos"
+      class="modal-backdrop desc-modal-backdrop hidden"
+      onclick="cerrarModalReporteDescuentos()"
+      aria-hidden="true"
+    >
+      <div
+        class="desc-modal-window"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="desc-modal-title"
+        onclick="event.stopPropagation()"
+      >
+        <!-- Encabezado del Reporte -->
+        <div class="desc-modal-header">
+          <div class="desc-header-top">
+            <div>
+              <span class="cal-drawer-eyebrow"
+                >Cierre de período · Evaluación de metas</span
+              >
+              <h3 class="desc-modal-title" id="desc-modal-title">
+                Reporte de Cumplimiento y Descuentos
+              </h3>
+              <p class="desc-modal-sub" id="desc-modal-subtitle">
+                Evaluando cumplimiento de horas del período seleccionado
+              </p>
+            </div>
+            <button
+              type="button"
+              class="cal-drawer-close-btn"
+              onclick="cerrarModalReporteDescuentos()"
+              title="Cerrar reporte (Esc)"
+              aria-label="Cerrar reporte"
+            >
+              ✕
+            </button>
+          </div>
+
+          <!-- Rango de fechas y accesos rápidos dentro del reporte -->
+          <div class="desc-period-bar">
+            <div class="cal-date-control-pill">
+              <svg
+                class="cal-date-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+              </svg>
+              <input
+                type="date"
+                id="desc-fecha-inicio"
+                class="cal-v2-date-input"
+                aria-label="Fecha inicio del reporte"
+                onchange="aplicarRangoFechasDesdeDescuentos()"
+              />
+              <span class="cal-v2-date-arrow">→</span>
+              <input
+                type="date"
+                id="desc-fecha-fin"
+                class="cal-v2-date-input"
+                aria-label="Fecha fin del reporte"
+                onchange="aplicarRangoFechasDesdeDescuentos()"
+              />
+            </div>
+
+            <div class="desc-presets-group" id="desc-presets-group">
+              <button
+                type="button"
+                class="desc-preset-btn"
+                data-preset="SEMANA"
+                onclick="aplicarPresetDesdeDescuentos('SEMANA')"
+              >
+                Esta semana
+              </button>
+              <button
+                type="button"
+                class="desc-preset-btn"
+                data-preset="MES"
+                onclick="aplicarPresetDesdeDescuentos('MES')"
+              >
+                Este mes
+              </button>
+              <button
+                type="button"
+                class="desc-preset-btn"
+                data-preset="MES_PASADO"
+                onclick="aplicarPresetDesdeDescuentos('MES_PASADO')"
+              >
+                Mes pasado
+              </button>
+              <button
+                type="button"
+                class="desc-preset-btn"
+                data-preset="ULT30"
+                onclick="aplicarPresetDesdeDescuentos('ULT30')"
+              >
+                Últ. 30 días
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cuerpo Desplazable -->
+        <div class="desc-modal-body" id="desc-modal-body">
+          <!-- Aviso contextual si hay jornadas en curso hoy -->
+          <div id="desc-live-warning" class="desc-live-warning hidden">
+            <div class="desc-live-warning-text">
+              <strong>Jornadas en curso hoy:</strong>
+              <span id="desc-live-warning-msg"></span>
+            </div>
+            <label class="desc-inline-check">
+              <input
+                type="checkbox"
+                id="desc-chk-excluir-hoy-banner"
+                onchange="toggleExcluirHoyDescuentos(this.checked)"
+              />
+              <span>Excluir hoy del corte</span>
+            </label>
+          </div>
+
+          <!-- 3 KPIs Ejecutivos del Cierre -->
+          <div class="desc-kpi-grid">
+            <div class="desc-kpi-card kpi-teal">
+              <span class="desc-kpi-lbl">Califican al 100% de descuento</span>
+              <div class="desc-kpi-val-row">
+                <span class="desc-kpi-val" id="desc-kpi-califican">0 / 0</span>
+                <span
+                  class="cal-kpi-delta delta-teal"
+                  id="desc-kpi-califican-pct"
+                  >0%</span
+                >
+              </div>
+              <span class="desc-kpi-foot"
+                >Cumplieron la meta de horas asignada</span
+              >
+            </div>
+
+            <div class="desc-kpi-card kpi-rose">
+              <span class="desc-kpi-lbl">No cumplieron meta</span>
+              <div class="desc-kpi-val-row">
+                <span class="desc-kpi-val" id="desc-kpi-nocumplen">0</span>
+                <span class="cal-kpi-delta delta-rose" id="desc-kpi-deuda-total"
+                  >0h 00m adeudadas</span
+                >
+              </div>
+              <span class="desc-kpi-foot"
+                >Practicantes con horas pendientes</span
+              >
+            </div>
+
+            <div class="desc-kpi-card kpi-blue">
+              <span class="desc-kpi-lbl">Cumplimiento global del corte</span>
+              <div class="desc-kpi-val-row">
+                <span class="desc-kpi-val" id="desc-kpi-horas">0h 00m</span>
+                <span class="cal-kpi-delta delta-blue" id="desc-kpi-pct-global"
+                  >0%</span
+                >
+              </div>
+              <div class="cal-progress-track" style="margin-top: 4px">
+                <div
+                  id="desc-kpi-bar"
+                  class="cal-progress-fill fill-blue"
+                  style="width: 0%"
+                ></div>
+              </div>
+              <span class="desc-kpi-foot" id="desc-kpi-meta-foot"
+                >Meta global: 0h 00m</span
+              >
+            </div>
+          </div>
+
+          <!-- Controles de Filtro, Tolerancia y Búsqueda -->
+          <div class="desc-controls-bar">
+            <div class="desc-seg-group" id="desc-filter-seg">
+              <button
+                type="button"
+                class="desc-seg-btn active"
+                data-filter="TODOS"
+                onclick="cambiarFiltroVeredictoDescuentos('TODOS')"
+              >
+                Todos <span class="cal-seg-count" id="desc-cnt-todos">0</span>
+              </button>
+              <button
+                type="button"
+                class="desc-seg-btn"
+                data-filter="CALIFICA"
+                onclick="cambiarFiltroVeredictoDescuentos('CALIFICA')"
+              >
+                Califican 100%
+                <span class="cal-seg-count" id="desc-cnt-califica">0</span>
+              </button>
+              <button
+                type="button"
+                class="desc-seg-btn"
+                data-filter="NO_CUMPLE"
+                onclick="cambiarFiltroVeredictoDescuentos('NO_CUMPLE')"
+              >
+                No cumplieron
+                <span class="cal-seg-count" id="desc-cnt-nocumple">0</span>
+              </button>
+            </div>
+
+            <div class="desc-controls-right">
+              <div class="view-search-pill">
+                <svg
+                  class="cal-select-icon"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input
+                  type="text"
+                  id="desc-search-input"
+                  class="view-search-input"
+                  style="width: 145px"
+                  placeholder="Buscar practicante..."
+                  oninput="filtrarTextoDescuentos(this.value)"
+                />
+              </div>
+
+              <label
+                class="desc-inline-check desc-check-pill hidden"
+                id="desc-excluir-hoy-wrap"
+                title="Excluye el día de hoy del cálculo de días hábiles y horas"
+              >
+                <input
+                  type="checkbox"
+                  id="desc-chk-excluir-hoy"
+                  onchange="toggleExcluirHoyDescuentos(this.checked)"
+                />
+                <span>Excluir hoy</span>
+              </label>
+
+              <div
+                class="cal-select-pill-wrap"
+                title="Margen de tolerancia sobre la meta total del período"
+              >
+                <select
+                  id="desc-tolerancia-select"
+                  class="cal-v2-select"
+                  onchange="cambiarToleranciaDescuentos(this.value)"
+                >
+                  <option value="0">Regla: Estricto (0 min)</option>
+                  <option value="5">Tolerancia: 5 min</option>
+                  <option value="15">Tolerancia: 15 min</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabla de Veredicto con Campo Editable de Días Hábiles -->
+          <div class="desc-table-card">
+            <div class="desc-table-wrap">
+              <table class="desc-table">
+                <thead>
+                  <tr>
+                    <th style="width: 32px"></th>
+                    <th>Practicante</th>
+                    <th>Supervisor</th>
+                    <th
+                      class="text-center"
+                      title="Días hábiles a evaluar para este practicante (editable si ingresó a mitad del período)"
+                    >
+                      Días Meta
+                    </th>
+                    <th class="text-center">Actividad</th>
+                    <th>Horas / Meta</th>
+                    <th class="text-center">Balance</th>
+                    <th class="text-center">Descuento</th>
+                  </tr>
+                </thead>
+                <tbody id="desc-tabla-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer con Salidas en 1 Clic -->
+        <div class="desc-modal-footer">
+          <div class="desc-footer-note" id="desc-footer-note">
+            Regla estricta (0 min) · Permisos autorizados y feriados computan
+            como cumplidos.
+          </div>
+          <div class="desc-footer-actions">
+            <button
+              type="button"
+              class="cal-v2-secondary-btn"
+              onclick="copiarResumenDescuentos()"
+              title="Copiar texto formateado para correo o WhatsApp"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path
+                  d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                ></path>
+              </svg>
+              <span>Copiar resumen</span>
+            </button>
+            <button
+              type="button"
+              class="cal-v2-secondary-btn"
+              onclick="imprimirReporteDescuentos()"
+              title="Imprimir constancia o guardar como PDF"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                <path
+                  d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"
+                ></path>
+                <rect x="6" y="14" width="12" height="8"></rect>
+              </svg>
+              <span>Imprimir / PDF</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              onclick="exportarReporteDescuentosCSV()"
+              title="Descargar archivo CSV compatible con Excel"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Exportar Excel / CSV</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Spinner para login / recarga manual -->
     <div id="loading-overlay" class="loading-overlay hidden">
       <div class="spinner"></div>
@@ -2490,20 +3532,27 @@
           </svg>
         </div>
 
-        <div id="error-critico-cola-badge" class="fullscreen-error-queue hidden"></div>
+        <div
+          id="error-critico-cola-badge"
+          class="fullscreen-error-queue hidden"
+        ></div>
 
         <h2 id="error-critico-titulo" class="fullscreen-error-title">
           No se pudo guardar el cambio
         </h2>
 
-        <p id="error-critico-contexto" class="fullscreen-error-context hidden"></p>
+        <p
+          id="error-critico-contexto"
+          class="fullscreen-error-context hidden"
+        ></p>
 
         <div id="error-critico-mensaje" class="fullscreen-error-message">
           Ocurrió un error al comunicarse con el servidor.
         </div>
 
         <p id="error-critico-nota" class="fullscreen-error-note">
-          El cambio no se registró en Google Sheets. Cierra este aviso y vuelve a intentarlo.
+          El cambio no se registró en Google Sheets. Cierra este aviso y vuelve
+          a intentarlo.
         </p>
 
         <button

@@ -68,6 +68,11 @@ function crearEstadoInicialCalendario(fechaRefISO) {
     sideGroupBy: 'DIA',
     sideSortBy: 'FECHA_DESC',
     sideCollapsedGroups: {},
+    drawerAbierto: false,
+    drawerModo: 'periodo',
+    drawerTab: 'TODOS',
+    drawerExpandedGroups: {},
+    expandedSummaryRows: {},
     drilldownPracticanteId: null,
     drilldownPracticanteNombre: '',
     resumenSortCol: 'nombre',
@@ -104,6 +109,8 @@ let appState = {
   },
   filtroSupervisor: 'TODOS',
   filtroTextoPracticante: '',
+  filtroEstadoHoy: 'TODOS',
+  filtroSupervisoresResumen: 'CON_EQUIPO',
   practicantes: [],
   registrosAuditoria: [],
   auditoriaCargada: false,
@@ -121,6 +128,15 @@ let appState = {
   historicoCompletoCargando: false,
   vistaReporte: 'puntualidad', // 'puntualidad' | 'horarios'
   calendar: crearEstadoInicialCalendario(),
+  reporteDescuentos: {
+    abierto: false,
+    filtroVeredicto: 'TODOS', // 'TODOS' | 'CALIFICA' | 'NO_CUMPLE'
+    filtroTexto: '',
+    excluirHoy: false,
+    toleranciaMinutos: 0,
+    diasPersonalizados: {}, // { [clavePracticante]: number }
+    filasExpandidas: {}, // { [clavePracticante]: boolean }
+  },
 }
 
 // ==========================================================
@@ -149,6 +165,7 @@ function ocultarSplashScreen(delayMs = 300) {
 
 window.addEventListener('DOMContentLoaded', () => {
   iniciarReloj()
+  restaurarEstadoSidebar()
 
   // Cargar lista desde caché local si existe para mostrar inmediatamente
   const supervisoresCached = localStorage.getItem(STORAGE_KEY_SUPERVISORES)
@@ -163,6 +180,27 @@ window.addEventListener('DOMContentLoaded', () => {
     const searchWrapper = document.querySelector('.search-wrapper')
     if (searchWrapper && !searchWrapper.contains(e.target)) {
       ocultarDropdownSugerencias()
+    }
+  })
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    if (appState.reporteDescuentos && appState.reporteDescuentos.abierto) {
+      const modalDetalle = document.getElementById('modal-detalle-jornada')
+      const detalleAbierto =
+        modalDetalle && !modalDetalle.classList.contains('hidden')
+      if (!detalleAbierto) {
+        cerrarModalReporteDescuentos()
+        return
+      }
+    }
+    if (appState.calendar && appState.calendar.drawerAbierto) {
+      const modalesAbiertos = document.querySelectorAll(
+        '.modal-backdrop:not(.hidden)',
+      )
+      if (modalesAbiertos.length === 0) {
+        cerrarDrawerCalendario()
+      }
     }
   })
 
@@ -270,8 +308,58 @@ function iniciarReloj() {
   setInterval(actualizar, 1000)
 }
 
+const STORAGE_KEY_SIDEBAR_COLLAPSED = 'IBEROTECA_SIDEBAR_COLLAPSED'
+
+function restaurarEstadoSidebar() {
+  try {
+    if (
+      window.innerWidth > 1024 &&
+      localStorage.getItem(STORAGE_KEY_SIDEBAR_COLLAPSED) === '1'
+    ) {
+      document.body.classList.add('sidebar-collapsed')
+    }
+  } catch (e) {}
+}
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('app-sidebar')
+  const backdrop = document.getElementById('sidebar-mobile-backdrop')
+  if (window.innerWidth <= 1024) {
+    if (!sidebar) return
+    const abierto = sidebar.classList.toggle('mobile-open')
+    if (backdrop) backdrop.classList.toggle('hidden', !abierto)
+    return
+  }
+  const colapsado = document.body.classList.toggle('sidebar-collapsed')
+  try {
+    localStorage.setItem(STORAGE_KEY_SIDEBAR_COLLAPSED, colapsado ? '1' : '0')
+  } catch (e) {}
+}
+
+function cerrarSidebarMovil() {
+  const sidebar = document.getElementById('app-sidebar')
+  const backdrop = document.getElementById('sidebar-mobile-backdrop')
+  if (sidebar) sidebar.classList.remove('mobile-open')
+  if (backdrop) backdrop.classList.add('hidden')
+}
+
+function actualizarBadgeSidebarHoy() {
+  const badge = document.getElementById('sidebar-badge-hoy')
+  if (!badge) return
+  const presentes = (appState.practicantes || []).filter(
+    (p) => p.entrada && !p.salida,
+  ).length
+  if (presentes > 0) {
+    badge.textContent = presentes
+    badge.classList.remove('hidden')
+  } else {
+    badge.classList.add('hidden')
+  }
+}
+
 function cambiarTab(nombreTab) {
   appState.tabActual = nombreTab
+  cerrarSidebarMovil()
 
   const btnResumen = document.getElementById('tab-btn-resumen')
   const btnCalendario = document.getElementById('tab-btn-calendario')
@@ -301,11 +389,21 @@ function cambiarTab(nombreTab) {
     if (p) p.classList.add('hidden')
   })
 
-  // Ocultar barra global de filtros en "Resumen General" y "Usuarios"
+  // Fondo #F7F9FC y limpieza de barra global en Calendario
+  document.body.classList.toggle(
+    'cal-modern-active',
+    nombreTab === 'calendario' && appState.esAdmin,
+  )
+  if (nombreTab !== 'calendario' && appState.calendar?.drawerAbierto) {
+    cerrarDrawerCalendario()
+  }
+
+  // Ocultar barra global de filtros en "Resumen General", "Calendario" y "Usuarios"
   if (filterBar) {
     if (
       appState.esAdmin &&
       nombreTab !== 'resumen' &&
+      nombreTab !== 'calendario' &&
       nombreTab !== 'usuarios'
     ) {
       filterBar.classList.remove('hidden')
@@ -470,7 +568,12 @@ async function llamarAppsScript(datos, conLoading = true, opciones = {}) {
       if (!data.success) {
         const bizErr = new Error(data.error || 'Error en la operación.')
         const errLower = String(data.error || '').toLowerCase()
-        if (!errLower.includes('está ocupado')) {
+        if (data.conflict) {
+          bizErr._esConflicto = true
+          bizErr._conflictType = data.conflictType || ''
+          bizErr._estadoActualHoy = data.estadoActualHoy || null
+          bizErr._errorNegocio = true
+        } else if (!errLower.includes('está ocupado')) {
           bizErr._errorNegocio = true
         }
         throw bizErr
@@ -1136,6 +1239,7 @@ function actualizarUsuarioTopbar() {
   const elNombre = document.getElementById('user-nombre')
   const elAvatar = document.getElementById('avatar-inicial')
   const elOficina = document.getElementById('label-oficina')
+  const elRolText = document.getElementById('sidebar-user-role-text')
 
   if (elNombre) {
     elNombre.textContent = nombreAMostrar
@@ -1149,6 +1253,10 @@ function actualizarUsuarioTopbar() {
       appState.modoSuperAdmin && esElegibleSuperAdmin()
         ? 'Todas las Oficinas'
         : appState.supervisor.oficina || 'Innovación y Desarrollo'
+  }
+  if (elRolText) {
+    elRolText.textContent = appState.supervisor.rol || 'Supervisor'
+    elRolText.classList.toggle('hidden', !!appState.esAdmin)
   }
   actualizarBadgeAdminYOficina()
 }
@@ -1184,37 +1292,31 @@ function mostrarDashboard() {
 function configurarInterfazSegunRol() {
   const esAdmin = !!appState.esAdmin
 
+  const secAdmin = document.getElementById('sidebar-section-admin')
   const tabResumen = document.getElementById('tab-btn-resumen')
   const tabCalendario = document.getElementById('tab-btn-calendario')
   const tabUsuarios = document.getElementById('tab-btn-usuarios')
   const badgeAdmin = document.getElementById('badge-rol-admin')
-  const filterBar = document.getElementById('admin-filter-bar')
   const thSupervisor = document.getElementById('th-col-supervisor')
+  const adminControls = document.querySelectorAll('.admin-only-control')
 
   if (esAdmin) {
+    if (secAdmin) secAdmin.classList.remove('hidden')
     if (tabResumen) tabResumen.classList.remove('hidden')
     if (tabCalendario) tabCalendario.classList.remove('hidden')
     if (tabUsuarios) tabUsuarios.classList.remove('hidden')
     if (badgeAdmin) badgeAdmin.classList.remove('hidden')
+    adminControls.forEach((el) => el.classList.remove('hidden'))
     actualizarBadgeAdminYOficina()
-    if (filterBar) {
-      if (
-        appState.tabActual !== 'resumen' &&
-        appState.tabActual !== 'usuarios'
-      ) {
-        filterBar.classList.remove('hidden')
-      } else {
-        filterBar.classList.add('hidden')
-      }
-    }
     if (thSupervisor) thSupervisor.classList.remove('hidden')
     poblarSelectorFiltroSupervisores()
   } else {
+    if (secAdmin) secAdmin.classList.add('hidden')
     if (tabResumen) tabResumen.classList.add('hidden')
     if (tabCalendario) tabCalendario.classList.add('hidden')
     if (tabUsuarios) tabUsuarios.classList.add('hidden')
     if (badgeAdmin) badgeAdmin.classList.add('hidden')
-    if (filterBar) filterBar.classList.add('hidden')
+    adminControls.forEach((el) => el.classList.add('hidden'))
     if (thSupervisor) thSupervisor.classList.add('hidden')
   }
 }
@@ -1291,13 +1393,37 @@ document.addEventListener('keydown', (e) => {
 })
 
 function poblarSelectorFiltroSupervisores() {
-  const menu = document.getElementById('menu-filtro-supervisor')
-  const label = document.getElementById('label-filtro-supervisor')
-  if (!menu) return
-
   const valorPrevio = appState.filtroSupervisor || 'TODOS'
   const supervisores = obtenerSupervisoresDeMiOficina()
   const totalPracticantes = (appState.practicantes || []).length
+
+  // Sincronizar los selectores compactos de Supervisor en Hoy, Reporte y Calendario
+  const selectIds = [
+    'filtro-hoy-supervisor',
+    'filtro-reporte-supervisor',
+    'filtro-cal-supervisor',
+  ]
+  let htmlSelect = `<option value="TODOS">Todos los supervisores${totalPracticantes > 0 ? ` (${totalPracticantes})` : ''}</option>`
+  supervisores.forEach((s) => {
+    const val = s.idSupervisor || s.usuario
+    const nombre = s.nombre || s.usuario
+    const cantidad = contarPracticantesDeSupervisor(s)
+    htmlSelect += `<option value="${escaparAttrJS(val)}">${nombre}${cantidad > 0 ? ` (${cantidad})` : ''}</option>`
+  })
+  const existeValor =
+    valorPrevio === 'TODOS' ||
+    supervisores.some((s) => (s.idSupervisor || s.usuario) === valorPrevio)
+  selectIds.forEach((id) => {
+    const sel = document.getElementById(id)
+    if (sel) {
+      sel.innerHTML = htmlSelect
+      sel.value = existeValor ? valorPrevio : 'TODOS'
+    }
+  })
+
+  const menu = document.getElementById('menu-filtro-supervisor')
+  const label = document.getElementById('label-filtro-supervisor')
+  if (!menu) return
 
   menu.innerHTML = ''
 
@@ -1591,20 +1717,28 @@ function actualizarContadoresEnVivoPanelHoy() {
 
     const elTranscurridos = document.getElementById(`live-transcurridos-${idx}`)
     const elRestante = document.getElementById(`live-restante-${idx}`)
-    if (!elTranscurridos && !elRestante) return
+    const elBar = document.getElementById(`live-bar-${idx}`)
+    if (!elTranscurridos && !elRestante && !elBar) return
 
     const metaDiariaMin = p.metaDiariaMinutos || 240
     const minutosActuales = p.minutosHoy || 0
     const faltaMin = Math.max(0, metaDiariaMin - minutosActuales)
     const cumplido = minutosActuales >= metaDiariaMin
+    const pct = Math.min(
+      100,
+      Math.round((minutosActuales / metaDiariaMin) * 100),
+    )
 
     if (elTranscurridos) {
-      elTranscurridos.textContent = `⏱ Lleva transcurridos: ${formatearMinutos(minutosActuales)}`
+      elTranscurridos.textContent = `Transcurrido: ${formatearMinutos(minutosActuales)}`
     }
     if (elRestante) {
       elRestante.textContent = cumplido
-        ? '¡Meta 4h cumplida!'
+        ? 'Meta cumplida'
         : `Faltan ${formatearMinutos(faltaMin)}`
+    }
+    if (elBar) {
+      elBar.style.width = `${pct}%`
     }
   })
 }
@@ -1852,6 +1986,7 @@ function actualizarDesgloseSemanalEnMemoria(
 }
 
 function renderizarTodo() {
+  actualizarBadgeSidebarHoy()
   if (appState.tabActual === 'resumen' && appState.esAdmin) {
     renderizarPanelResumen()
   } else if (appState.tabActual === 'calendario' && appState.esAdmin) {
@@ -1874,21 +2009,82 @@ function formatearHoraSinSegundos(horaStr) {
   return m ? `${m[1].padStart(2, '0')}:${m[2]}` : horaStr
 }
 
+function cambiarFiltroEstadoHoy(estado) {
+  appState.filtroEstadoHoy = estado || 'TODOS'
+  renderizarPanelHoy()
+}
+
+function clasificarEstadoHoyPracticante(p) {
+  if (p.incidencia) return 'INCIDENCIA'
+  if (p.salida) return 'COMPLETADO'
+  if (p.entrada) return 'EN_OFICINA'
+  return 'EN_ESPERA'
+}
+
 function renderizarPanelHoy() {
   const contenedor = document.getElementById('grid-practicantes')
   if (!contenedor) return
   contenedor.innerHTML = ''
 
+  actualizarBadgeSidebarHoy()
+
+  const elSubFecha = document.getElementById('hoy-fecha-subtitulo')
+  if (elSubFecha) {
+    const hoyISO = obtenerFechaHoyISO()
+    elSubFecha.textContent = `Control diario en vivo · ${formatearFechaLargaCalendario(hoyISO)}`
+  }
+
   const listaBase = appState.practicantes || []
-  const listaFiltrada =
+  const listaPreEstado =
     obtenerPracticantesFiltradosPorSupervisorYTexto(listaBase)
+
+  // Actualizar conteos de las píldoras rápidas de estado
+  let cntOficina = 0
+  let cntEspera = 0
+  let cntCompletados = 0
+  let cntIncidencias = 0
+  listaPreEstado.forEach((p) => {
+    const est = clasificarEstadoHoyPracticante(p)
+    if (est === 'EN_OFICINA') cntOficina++
+    else if (est === 'EN_ESPERA') cntEspera++
+    else if (est === 'COMPLETADO') cntCompletados++
+    else cntIncidencias++
+  })
+
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id)
+    if (el) el.textContent = v
+  }
+  setTxt('hoy-cnt-todos', listaPreEstado.length)
+  setTxt('hoy-cnt-oficina', cntOficina)
+  setTxt('hoy-cnt-espera', cntEspera)
+  setTxt('hoy-cnt-completados', cntCompletados)
+  setTxt('hoy-cnt-incidencias', cntIncidencias)
+
+  const estadoActivo = appState.filtroEstadoHoy || 'TODOS'
+  document
+    .querySelectorAll('#hoy-status-pills .hoy-filter-pill')
+    .forEach((btn) => {
+      btn.classList.toggle(
+        'active',
+        btn.getAttribute('data-estado') === estadoActivo,
+      )
+    })
+
+  const listaFiltrada =
+    estadoActivo === 'TODOS'
+      ? listaPreEstado
+      : listaPreEstado.filter(
+          (p) => clasificarEstadoHoyPracticante(p) === estadoActivo,
+        )
+
   actualizarContadorPracticantes(listaFiltrada.length, listaBase.length)
 
   if (listaBase.length === 0) {
     contenedor.innerHTML = `
-          <div style="grid-column: 1 / -1; text-align: center; padding: 48px 20px; background: white; border-radius: var(--radius-lg); border: 1px dashed var(--slate-300);">
-            <h3 style="color: var(--slate-700); margin-bottom: 4px;">No hay practicantes asignados</h3>
-            <p style="color: var(--slate-500); font-size: 0.85rem;">Verifica la columna Supervisor_Asignado en tu Google Sheet.</p>
+          <div style="grid-column: 1 / -1; text-align: center; padding: 48px 20px; background: white; border-radius: 16px; border: 1px dashed #cbd5e1;">
+            <h3 style="color: #1e293b; margin-bottom: 4px; font-size: 0.98rem;">No hay practicantes asignados</h3>
+            <p style="color: #64748b; font-size: 0.82rem;">Verifica la columna Supervisor_Asignado en tu Google Sheet.</p>
           </div>
         `
     return
@@ -1896,9 +2092,9 @@ function renderizarPanelHoy() {
 
   if (listaFiltrada.length === 0) {
     contenedor.innerHTML = `
-          <div style="grid-column: 1 / -1; text-align: center; padding: 48px 20px; background: white; border-radius: var(--radius-lg); border: 1px dashed var(--slate-300);">
-            <h3 style="color: var(--slate-700); margin-bottom: 4px;">No se encontraron practicantes</h3>
-            <p style="color: var(--slate-500); font-size: 0.85rem;">Ningún practicante coincide con los filtros de búsqueda o supervisor seleccionados.</p>
+          <div style="grid-column: 1 / -1; text-align: center; padding: 48px 20px; background: white; border-radius: 16px; border: 1px dashed #cbd5e1;">
+            <h3 style="color: #1e293b; margin-bottom: 4px; font-size: 0.98rem;">No hay practicantes en esta vista</h3>
+            <p style="color: #64748b; font-size: 0.82rem;">Prueba limpiando el filtro de estado, supervisor o búsqueda.</p>
           </div>
         `
     return
@@ -1919,84 +2115,121 @@ function renderizarPanelHoy() {
     const tieneEntrada = !!p.entrada
     const tieneSalida = !!p.salida
     const tieneIncidencia = !!p.incidencia
+    const tieneConflictoDual = tieneIncidencia && (tieneEntrada || tieneSalida)
     const metaDiariaMin = p.metaDiariaMinutos || 240
+    const esPermisoAutorizado =
+      tieneIncidencia &&
+      (p.incidencia.tipo === 'PERMISO_AUTORIZADO' ||
+        p.incidencia.tipo === 'DESCANSO_MEDICO')
+    const labelInc = tieneIncidencia
+      ? String(p.incidencia.tipo || 'Incidencia')
+          .replace(/_/g, ' ')
+          .toLowerCase()
+          .replace(/^\w/, (c) => c.toUpperCase())
+      : ''
 
-    // Badge de Supervisor si es Administrador
-    let supBadgeHtml = ''
-    if (appState.esAdmin) {
-      supBadgeHtml = `
-        <div class="card-supervisor-badge" title="Supervisor asignado: ${p.supervisorNombre || p.supervisor || 'General'}">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-            <circle cx="9" cy="7" r="4"></circle>
-          </svg>
-          <span>Sup: ${p.supervisorNombre || p.supervisor || 'General'}</span>
-        </div>
-      `
-    }
+    const supNombre = p.supervisorNombre || p.supervisor || 'General'
+    const supBadgeHtml = appState.esAdmin
+      ? renderizarPillPastel(supNombre, `Supervisor: ${supNombre}`)
+      : ''
 
-    // TAGS LIMPIOS CON BORDE (SIN LA HORA ESTÁTICA DENTRO DEL TAG)
+    // Badge de estado calmado (Permiso Autorizado = Violeta suave, Falta = Rosa suave, Conflicto dual = Ámbar suave)
     let badgeHtml = `
           <span class="badge badge-pending">
             <span class="badge-dot"></span>
             En espera
           </span>
         `
-    if (tieneIncidencia) {
+    if (tieneConflictoDual) {
       badgeHtml = `
-            <span class="badge badge-incident">
+            <span class="badge badge-conflict" title="Existen dos registros activos contradictorios hoy en Google Sheets">
               <span class="badge-dot"></span>
-              ${p.incidencia.tipo.replace('_', ' ')}
+              Conflicto hoy
+            </span>
+          `
+    } else if (tieneIncidencia) {
+      badgeHtml = `
+            <span class="badge ${esPermisoAutorizado ? 'badge-permiso' : 'badge-incident'}">
+              <span class="badge-dot"></span>
+              ${labelInc}
             </span>
           `
     } else if (tieneSalida) {
       badgeHtml = `
             <span class="badge badge-finished">
               <span class="badge-dot"></span>
-              Finalizado
+              Completado
             </span>
           `
     } else if (tieneEntrada) {
       badgeHtml = `
             <span class="badge badge-present">
               <span class="badge-dot"></span>
-              En Oficina
+              En oficina
             </span>
           `
     }
 
-    // Fila informativa de la jornada de hoy
+    // Bloque central de estado de la jornada
     let statusRowHtml = ''
-    if (tieneSalida) {
+    if (tieneConflictoDual) {
+      const detalleMarcDual =
+        tieneEntrada && tieneSalida
+          ? `Entrada ${formatearHoraSinSegundos(p.entrada.hora)} – Salida ${formatearHoraSinSegundos(p.salida.hora)}`
+          : tieneEntrada
+            ? `Entrada ${formatearHoraSinSegundos(p.entrada.hora)}`
+            : `Salida ${formatearHoraSinSegundos(p.salida.hora)}`
+      const horaIncDual =
+        p.incidencia && p.incidencia.hora
+          ? ` (${formatearHoraSinSegundos(p.incidencia.hora)})`
+          : ''
+      statusRowHtml = `
+            <div class="card-today-status conflict-box">
+              <div class="status-primary-line">
+                <span>Registros contradictorios en hoja</span>
+              </div>
+              <div class="status-sub-line">
+                Conviven <strong>${labelInc}${horaIncDual}</strong> y <strong>${detalleMarcDual}</strong> activos hoy.
+              </div>
+            </div>
+          `
+    } else if (tieneSalida) {
       statusRowHtml = `
             <div class="card-today-status completed">
               <div class="status-primary-line">
-                <span>✔ Jornada completada: ${formatearMinutos(p.minutosHoy)}</span>
+                <span>Jornada completada · ${formatearMinutos(p.minutosHoy)}</span>
               </div>
               <div class="status-sub-line">
-                Horario realizado: ${p.entrada.hora} a ${p.salida.hora}
+                Registro: ${formatearHoraSinSegundos(p.entrada.hora)} a ${formatearHoraSinSegundos(p.salida.hora)}
               </div>
             </div>
           `
     } else if (tieneEntrada) {
       const faltaMin = Math.max(0, metaDiariaMin - (p.minutosHoy || 0))
       const cumplido = (p.minutosHoy || 0) >= metaDiariaMin
+      const pctLive = Math.min(
+        100,
+        Math.round(((p.minutosHoy || 0) / metaDiariaMin) * 100),
+      )
       statusRowHtml = `
             <div class="card-today-status in-office">
               <div class="status-primary-line">
-                <span id="live-transcurridos-${idx}">⏱ Lleva transcurridos: ${formatearMinutos(p.minutosHoy)}</span>
-                <span id="live-restante-${idx}" style="font-size: 0.74rem;">${cumplido ? '¡Meta 4h cumplida!' : `Faltan ${formatearMinutos(faltaMin)}`}</span>
+                <span id="live-transcurridos-${idx}">Transcurrido: ${formatearMinutos(p.minutosHoy)}</span>
+                <span id="live-restante-${idx}" style="font-size: 0.74rem; font-weight: 700;">${cumplido ? 'Meta cumplida' : `Faltan ${formatearMinutos(faltaMin)}`}</span>
+              </div>
+              <div class="cal-progress-track" style="margin: 5px 0 4px 0; background: rgba(13, 148, 136, 0.14);">
+                <div id="live-bar-${idx}" class="cal-progress-fill fill-teal" style="width: ${pctLive}%;"></div>
               </div>
               <div class="status-sub-line">
-                Entrada registrada a las ${p.entrada.hora} (Meta: ${formatearMinutos(metaDiariaMin)})
+                Entrada: ${formatearHoraSinSegundos(p.entrada.hora)} · Meta: ${formatearMinutos(metaDiariaMin)}
               </div>
             </div>
           `
     } else if (tieneIncidencia) {
       statusRowHtml = `
-            <div class="card-today-status incident">
+            <div class="card-today-status ${esPermisoAutorizado ? 'permiso-box' : 'incident'}">
               <div class="status-primary-line">
-                <span>Inasistencia / Permiso asentado</span>
+                <span>${esPermisoAutorizado ? 'Permiso asentado (computa horas)' : 'Inasistencia registrada'}</span>
               </div>
               <div class="status-sub-line">
                 ${p.incidencia.observacion || 'Registrado por supervisor'}
@@ -2007,8 +2240,8 @@ function renderizarPanelHoy() {
       statusRowHtml = `
             <div class="card-today-status">
               <div class="status-primary-line">
-                <span>Jornada pendiente de hoy</span>
-                <span style="font-size: 0.74rem;">Meta: ${formatearMinutos(metaDiariaMin)}</span>
+                <span>Jornada pendiente</span>
+                <span style="font-size: 0.74rem; color: #64748b;">Meta: ${formatearMinutos(metaDiariaMin)}</span>
               </div>
               <div class="status-sub-line">
                 Horario habitual: ${formatearHoraSinSegundos(p.horaEntradaOficial)} a ${formatearHoraSinSegundos(p.horaSalidaOficial)}
@@ -2017,15 +2250,38 @@ function renderizarPanelHoy() {
           `
     }
 
-    // Cuerpo: Acción única contextual
+    // Acción principal (Teal para Entrada, Azul Océano para Salida, o resolución de conflicto dual)
     let actionBoxHtml = ''
-    if (tieneSalida) {
+    if (tieneConflictoDual) {
+      const tipoMarcAnular = tieneSalida ? 'SALIDA' : 'ENTRADA'
+      const regMarcAnular = tieneSalida ? p.salida : p.entrada
+      const labelMarcAnular = tieneSalida ? 'Anular salida' : 'Anular entrada'
+      const descMarcAnular = tieneSalida
+        ? `Salida de las ${p.salida.hora}`
+        : `Entrada de las ${p.entrada.hora}`
+      const labelIncBtn = esPermisoAutorizado
+        ? 'Anular permiso'
+        : 'Anular incidencia'
+      actionBoxHtml = `
+            <div class="conflict-resolve-box">
+              <p class="conflict-resolve-hint">Anula el registro que no corresponda para normalizar esta tarjeta:</p>
+              <div class="conflict-resolve-actions">
+                <button class="btn-conflict-resolve primary" onclick="solicitarAnulacion('${p.idPracticante || p.usuario}', '${p.incidencia.idRegistro || ''}', '${labelInc}', ${idx}, 'INCIDENCIA', '${p.nombre || p.usuario}')">
+                  ${labelIncBtn}
+                </button>
+                <button class="btn-conflict-resolve secondary" onclick="solicitarAnulacion('${p.idPracticante || p.usuario}', '${(regMarcAnular && regMarcAnular.idRegistro) || ''}', '${descMarcAnular}', ${idx}, '${tipoMarcAnular}', '${p.nombre || p.usuario}')">
+                  ${labelMarcAnular}
+                </button>
+              </div>
+            </div>
+          `
+    } else if (tieneSalida) {
       actionBoxHtml = `
             <div class="finished-state-box">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: #10b981;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="color: #0d9488;">
                 <polyline points="20 6 9 17 4 12"></polyline>
               </svg>
-              <span>Jornada de hoy completada exitosamente</span>
+              <span>Jornada de hoy completada</span>
             </div>
           `
     } else if (tieneEntrada) {
@@ -2033,13 +2289,13 @@ function renderizarPanelHoy() {
       actionBoxHtml = `
             <div class="action-contextual-box">
               <div class="action-row-main">
-                <button class="btn btn-danger btn-action-main" onclick="ejecutarMarcacion('${p.idPracticante || p.usuario}', 'SALIDA', ${idx})" ${esFeriadoBloqueante ? 'disabled' : ''}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <button class="btn btn-ocean-exit btn-action-main" onclick="ejecutarMarcacion('${p.idPracticante || p.usuario}', 'SALIDA', ${idx})" ${esFeriadoBloqueante ? 'disabled' : ''}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
                     <polyline points="16 17 21 12 16 7"></polyline>
                     <line x1="21" y1="12" x2="9" y2="12"></line>
                   </svg>
-                  MARCAR SALIDA
+                  Marcar salida
                 </button>
                 <label class="checkbox-pill-subtle" title="Marcar a la hora programada (${hSalidaCorta})">
                   <input type="checkbox" id="chk-salida-${idx}">
@@ -2047,7 +2303,7 @@ function renderizarPanelHoy() {
                 </label>
               </div>
               <div class="obs-wrapper-always">
-                <input type="text" id="obs-salida-${idx}" class="form-control form-control-sm" placeholder="Comentario u observación (opcional)...">
+                <input type="text" id="obs-salida-${idx}" class="form-control form-control-sm" placeholder="Observación (opcional)...">
               </div>
             </div>
           `
@@ -2057,12 +2313,12 @@ function renderizarPanelHoy() {
             <div class="action-contextual-box">
               <div class="action-row-main">
                 <button class="btn btn-success btn-action-main" onclick="ejecutarMarcacion('${p.idPracticante || p.usuario}', 'ENTRADA', ${idx})" ${esFeriadoBloqueante ? 'disabled' : ''}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                     <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
                     <polyline points="10 17 15 12 10 7"></polyline>
                     <line x1="15" y1="12" x2="3" y2="12"></line>
                   </svg>
-                  MARCAR ENTRADA
+                  Marcar entrada
                 </button>
                 <label class="checkbox-pill-subtle" title="Marcar a la hora programada (${hEntradaCorta})">
                   <input type="checkbox" id="chk-entrada-${idx}">
@@ -2070,30 +2326,40 @@ function renderizarPanelHoy() {
                 </label>
               </div>
               <div class="obs-wrapper-always">
-                <input type="text" id="obs-entrada-${idx}" class="form-control form-control-sm" placeholder="Comentario u observación (opcional)...">
+                <input type="text" id="obs-entrada-${idx}" class="form-control form-control-sm" placeholder="Observación (opcional)...">
               </div>
             </div>
           `
     } else {
       actionBoxHtml = `
             <div class="finished-state-box">
-              <span>Inasistencia registrada para hoy</span>
+              <span>${esPermisoAutorizado ? 'Permiso registrado para hoy' : 'Inasistencia registrada para hoy'}</span>
             </div>
           `
     }
 
     let footerHtml = ''
-    if (tieneSalida) {
+    if (tieneConflictoDual) {
+      footerHtml = `
+            <button class="btn-footer-action secondary" onclick="abrirEdicionJornadaHoy('${p.idPracticante || p.usuario}')" title="Ver o corregir el horario de hoy">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+              </svg>
+              <span>Corregir horario</span>
+            </button>
+          `
+    } else if (tieneSalida) {
       footerHtml = `
             <button class="btn-footer-action secondary" onclick="abrirEdicionJornadaHoy('${p.idPracticante || p.usuario}')" title="Corregir horario de hoy">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
               </svg>
               <span>Corregir horario</span>
             </button>
             <button class="btn-footer-action danger" onclick="solicitarAnulacion('${p.idPracticante || p.usuario}', '${p.salida.idRegistro || ''}', 'Salida de las ${p.salida.hora}', ${idx}, 'SALIDA', '${p.nombre || p.usuario}')" title="Revertir la salida de hoy">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <polyline points="1 4 1 10 7 10"></polyline>
                 <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
               </svg>
@@ -2103,14 +2369,14 @@ function renderizarPanelHoy() {
     } else if (tieneEntrada) {
       footerHtml = `
             <button class="btn-footer-action secondary" onclick="abrirEdicionJornadaHoy('${p.idPracticante || p.usuario}')" title="Corregir horario de entrada">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
               </svg>
               <span>Corregir entrada</span>
             </button>
             <button class="btn-footer-action danger" onclick="solicitarAnulacion('${p.idPracticante || p.usuario}', '${p.entrada.idRegistro || ''}', 'Entrada de las ${p.entrada.hora}', ${idx}, 'ENTRADA', '${p.nombre || p.usuario}')" title="Revertir la entrada de hoy">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <polyline points="1 4 1 10 7 10"></polyline>
                 <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
               </svg>
@@ -2120,24 +2386,24 @@ function renderizarPanelHoy() {
     } else if (tieneIncidencia) {
       footerHtml = `
             <button class="btn-footer-action secondary" onclick="abrirEdicionJornadaHoy('${p.idPracticante || p.usuario}')" title="Asentar o corregir horario real">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
               </svg>
               <span>Asentar horario</span>
             </button>
             <button class="btn-footer-action danger" onclick="solicitarAnulacion('${p.idPracticante || p.usuario}', '${p.incidencia.idRegistro || ''}', 'Inasistencia', ${idx}, 'INCIDENCIA', '${p.nombre || p.usuario}')" title="Eliminar registro de inasistencia">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <line x1="18" y1="6" x2="6" y2="18"></line>
                 <line x1="6" y1="6" x2="18" y2="18"></line>
               </svg>
-              <span>Anular inasistencia</span>
+              <span>Anular registro</span>
             </button>
           `
     } else {
       footerHtml = `
             <button class="btn-footer-action secondary" onclick="abrirModalIncidencia('${p.idPracticante || p.usuario}', ${idx}, '${p.nombre || p.usuario}')" title="Registrar permiso o inasistencia">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <circle cx="12" cy="12" r="10"></circle>
                 <line x1="12" y1="8" x2="12" y2="12"></line>
                 <line x1="12" y1="16" x2="12.01" y2="16"></line>
@@ -2155,13 +2421,11 @@ function renderizarPanelHoy() {
                 <h3 class="card-name" title="${p.nombre || p.usuario}">${p.nombre || p.usuario}</h3>
                 ${badgeHtml}
               </div>
-              ${supBadgeHtml}
-              <div class="card-meta">
+              <div class="card-meta-row-v2">
+                ${supBadgeHtml}
                 <span class="card-meta-horario">
-                  Horario: <strong>${formatearHoraSinSegundos(p.horaEntradaOficial)} - ${formatearHoraSinSegundos(p.horaSalidaOficial)}</strong>
+                  ${formatearHoraSinSegundos(p.horaEntradaOficial)} – ${formatearHoraSinSegundos(p.horaSalidaOficial)}
                 </span>
-                <span style="opacity: 0.4;">•</span>
-                <span class="card-meta-oficina" title="${p.oficina}">${p.oficina}</span>
               </div>
             </div>
 
@@ -2731,6 +2995,8 @@ function renderizarPanelReporte() {
         </td>
       </tr>
     `
+    const tfootSemEmpty = document.getElementById('tabla-semanal-foot')
+    if (tfootSemEmpty) tfootSemEmpty.innerHTML = ''
     return
   }
 
@@ -3003,38 +3269,83 @@ function renderizarPanelReporte() {
       saldoHtml = `<span class="cell-balance-zero">Al día</span>`
     }
 
+    const supNombreRep =
+      p.supervisorNombre || p.supervisorAsignado || p.supervisor || 'General'
     const celdaSupervisorHtml = appState.esAdmin
-      ? `<td><span class="card-supervisor-badge" style="font-size: 0.75rem;">${p.supervisorNombre || p.supervisorAsignado || p.supervisor || 'General'}</span></td>`
+      ? `<td>${renderizarPillPastel(supNombreRep, `Supervisor: ${supNombreRep}`)}</td>`
       : ''
 
     const tr = document.createElement('tr')
     tr.innerHTML = `
-          <td><strong>${p.nombre || p.usuario}</strong></td>
+          <td><strong style="color:#0f172a;">${p.nombre || p.usuario}</strong></td>
           ${celdaSupervisorHtml}
-          <td style="color: var(--slate-500);">${formatearHoraSinSegundos(p.horaEntradaOficial)} - ${formatearHoraSinSegundos(p.horaSalidaOficial)}</td>
+          <td style="color: #64748b;">${formatearHoraSinSegundos(p.horaEntradaOficial)} – ${formatearHoraSinSegundos(p.horaSalidaOficial)}</td>
           ${celdasDiasHtml}
-          <td><strong>${formatearMinutos(totalSemanaMin)}</strong></td>
-          <td style="color: var(--slate-500);">${formatearMinutos(metaSemanalMin)}</td>
+          <td><strong style="color:#0f172a;">${formatearMinutos(totalSemanaMin)}</strong></td>
+          <td style="color: #64748b;">${formatearMinutos(metaSemanalMin)}</td>
           <td>${saldoHtml}</td>
         `
 
     tbody.appendChild(tr)
   })
 
-  document.getElementById('kpi-horas-equipo').textContent =
-    formatearMinutos(sumaMinutosEquipo)
-  document.getElementById('kpi-practicantes-activos').textContent =
-    listaPracticantes.length
+  const elHrsEq = document.getElementById('kpi-horas-equipo')
+  if (elHrsEq) elHrsEq.textContent = formatearMinutos(sumaMinutosEquipo)
+  const elPracsAct = document.getElementById('kpi-practicantes-activos')
+  if (elPracsAct) elPracsAct.textContent = listaPracticantes.length
   const pctGlobal =
     sumaMetasEquipo > 0
       ? Math.round((sumaMinutosEquipo / sumaMetasEquipo) * 100)
       : 0
-  document.getElementById('kpi-cumplimiento-pct').textContent = `${pctGlobal}%`
+  const elPct = document.getElementById('kpi-cumplimiento-pct')
+  if (elPct) elPct.textContent = `${pctGlobal}%`
+
+  const elCumplBar = document.getElementById('kpi-cumplimiento-bar')
+  if (elCumplBar) {
+    elCumplBar.style.width = `${Math.min(100, pctGlobal)}%`
+    elCumplBar.className = `cal-progress-fill ${pctGlobal >= 100 ? 'fill-teal' : pctGlobal >= 80 ? 'fill-blue' : 'fill-rose'}`
+  }
+
+  // Fila de totales al pie de la tabla semanal
+  const tfootSem = document.getElementById('tabla-semanal-foot')
+  if (tfootSem) {
+    const saldoGlobal = sumaMinutosEquipo - sumaMetasEquipo
+    let saldoGlobalHtml = `<span class="cell-balance-zero">Al día</span>`
+    if (saldoGlobal > 0) {
+      saldoGlobalHtml = `<span class="cell-balance-pos">+${formatearMinutos(saldoGlobal)}</span>`
+    } else if (saldoGlobal < 0) {
+      saldoGlobalHtml = `<span class="cell-balance-neg">${formatearMinutos(saldoGlobal)}</span>`
+    }
+    const colSpanInicio = appState.esAdmin ? 8 : 7
+    tfootSem.innerHTML = `
+      <tr>
+        <td colspan="${colSpanInicio}"><strong>Total (${listaPracticantes.length} ${listaPracticantes.length === 1 ? 'practicante' : 'practicantes'})</strong></td>
+        <td><strong>${formatearMinutos(sumaMinutosEquipo)}</strong></td>
+        <td style="color:#64748b;"><strong>${formatearMinutos(sumaMetasEquipo)}</strong></td>
+        <td>${saldoGlobalHtml}</td>
+      </tr>
+    `
+  }
 }
 
 // ==========================================================
 // RENDERIZADO: PANEL 0 - RESUMEN GENERAL (ADMINISTRADOR)
 // ==========================================================
+function cambiarFiltroSupervisoresResumen(filtro) {
+  appState.filtroSupervisoresResumen = filtro || 'CON_EQUIPO'
+  renderizarPanelResumen()
+}
+
+function irAUsuariosDesdeResumen() {
+  cambiarTab('usuarios')
+  cambiarFiltroGrupoUsuarios('PRACTICANTES')
+}
+
+function irAHoyFiltradoDesdeResumen(estado) {
+  appState.filtroEstadoHoy = estado || 'TODOS'
+  cambiarTab('hoy')
+}
+
 function renderizarPanelResumen() {
   if (!appState.esAdmin) return
 
@@ -3042,9 +3353,9 @@ function renderizarPanelResumen() {
   if (elResumenOficina) {
     if (appState.modoSuperAdmin && esElegibleSuperAdmin()) {
       elResumenOficina.textContent =
-        'Vista Global (Super Administrador) — Todas las oficinas activas.'
+        'Vista Global (Super Administrador) · Todas las oficinas activas.'
     } else if (appState.supervisor?.oficina) {
-      elResumenOficina.textContent = `Métricas de asistencia, balance semanal y distribución operativa — Oficina: ${appState.supervisor.oficina}.`
+      elResumenOficina.textContent = `Métricas de asistencia y balance semanal · Oficina: ${appState.supervisor.oficina}.`
     }
   }
 
@@ -3065,6 +3376,11 @@ function renderizarPanelResumen() {
   ).length
   const elPresentes = document.getElementById('admin-kpi-presentes-hoy')
   if (elPresentes) elPresentes.textContent = presentesHoy
+  const elPresentesSub = document.getElementById('resumen-kpi-presentes-sub')
+  if (elPresentesSub) {
+    elPresentesSub.textContent =
+      presentesHoy > 0 ? 'En oficina ahora' : 'Sin ingresos activos'
+  }
 
   // 3. KPI Horas Trabajadas Globales en la Semana
   let sumaMinutosGlobal = 0
@@ -3088,6 +3404,11 @@ function renderizarPanelResumen() {
   if (elPctGlobal) {
     elPctGlobal.textContent = `${pctGlobal}%`
   }
+  const elCumplBar = document.getElementById('resumen-kpi-cumpl-bar')
+  if (elCumplBar) {
+    elCumplBar.style.width = `${Math.min(100, pctGlobal)}%`
+    elCumplBar.className = `cal-progress-fill ${pctGlobal >= 100 ? 'fill-teal' : pctGlobal >= 80 ? 'fill-blue' : 'fill-rose'}`
+  }
 
   // 5. Cuadrícula de Tarjetas por Supervisor
   renderizarTarjetasSupervisores(practicantesHoy, practicantesSemana)
@@ -3102,14 +3423,15 @@ function renderizarTarjetasSupervisores(practicantesHoy, practicantesSemana) {
 
   if (supervisores.length === 0) {
     gridContainer.innerHTML = `
-      <div style="grid-column: 1 / -1; text-align: center; padding: 36px; background: white; border-radius: var(--radius-lg); border: 1px dashed var(--slate-300); color: var(--slate-400);">
+      <div style="grid-column: 1 / -1; text-align: center; padding: 36px; background: white; border-radius: 16px; border: 1px dashed #cbd5e1; color: #94a3b8;">
         No hay usuarios supervisores activos registrados en tu oficina.
       </div>
     `
     return
   }
 
-  supervisores.forEach((sup) => {
+  // Pre-calcular stats por supervisor
+  const enriquecidos = supervisores.map((sup) => {
     const sId = String(sup.idSupervisor || sup.usuario || '')
       .trim()
       .toLowerCase()
@@ -3117,8 +3439,7 @@ function renderizarTarjetasSupervisores(practicantesHoy, practicantesSemana) {
       .trim()
       .toLowerCase()
 
-    // Practicantes a cargo de este supervisor en la jornada de hoy
-    const misPracticantesHoy = practicantesHoy.filter((p) => {
+    const coincideSup = (p) => {
       const pSup = String(p.supervisor || '')
         .trim()
         .toLowerCase()
@@ -3135,27 +3456,10 @@ function renderizarTarjetasSupervisores(practicantesHoy, practicantesSemana) {
         pAsig === sNom ||
         pSup === sNom
       )
-    })
+    }
 
-    // Practicantes a cargo de este supervisor en el balance semanal
-    const misPracticantesSemana = practicantesSemana.filter((p) => {
-      const pSup = String(p.supervisor || '')
-        .trim()
-        .toLowerCase()
-      const pNom = String(p.supervisorNombre || '')
-        .trim()
-        .toLowerCase()
-      const pAsig = String(p.supervisorAsignado || '')
-        .trim()
-        .toLowerCase()
-      return (
-        pSup === sId ||
-        pNom === sNom ||
-        pAsig === sId ||
-        pAsig === sNom ||
-        pSup === sNom
-      )
-    })
+    const misPracticantesHoy = practicantesHoy.filter(coincideSup)
+    const misPracticantesSemana = practicantesSemana.filter(coincideSup)
 
     const totalPracticantes = misPracticantesHoy.length
     const presentes = misPracticantesHoy.filter(
@@ -3172,54 +3476,100 @@ function renderizarTarjetasSupervisores(practicantesHoy, practicantesSemana) {
     const pctCumplimiento =
       metaSemana > 0 ? Math.round((minSemana / metaSemana) * 100) : 0
 
-    const inicial = (sup.nombre || sup.usuario || 'S').charAt(0).toUpperCase()
-    const supIdVal = sup.idSupervisor || sup.usuario
+    return {
+      sup,
+      totalPracticantes,
+      presentes,
+      minSemana,
+      metaSemana,
+      pctCumplimiento,
+    }
+  })
 
-    const card = document.createElement('div')
-    card.className = 'supervisor-card'
-    card.innerHTML = `
-      <div class="supervisor-card-header">
-        <div class="supervisor-card-user-info">
-          <div class="supervisor-avatar">${inicial}</div>
-          <div>
-            <div class="supervisor-title-text">${sup.nombre || sup.usuario}</div>
-            <div class="supervisor-sub-text">${sup.oficina || 'General'} • @${sup.usuario}</div>
+  const conEquipo = enriquecidos.filter((x) => x.totalPracticantes > 0)
+  const elEquiposPill = document.getElementById('resumen-kpi-equipos-pill')
+  if (elEquiposPill) {
+    elEquiposPill.textContent = `${conEquipo.length} ${conEquipo.length === 1 ? 'equipo' : 'equipos'}`
+  }
+
+  const filtroActivo = appState.filtroSupervisoresResumen || 'CON_EQUIPO'
+  document
+    .querySelectorAll('#resumen-sup-filter-seg .seg-mini-btn')
+    .forEach((b) => {
+      b.classList.toggle(
+        'active',
+        b.getAttribute('data-filter') === filtroActivo,
+      )
+    })
+
+  const listaMostrar =
+    filtroActivo === 'CON_EQUIPO' && conEquipo.length > 0
+      ? conEquipo
+      : enriquecidos
+
+  listaMostrar.forEach(
+    ({ sup, totalPracticantes, presentes, minSemana, pctCumplimiento }) => {
+      const nombreSup = sup.nombre || sup.usuario || 'Supervisor'
+      const inicial = nombreSup.charAt(0).toUpperCase()
+      const supIdVal = sup.idSupervisor || sup.usuario
+      const colorPastel = obtenerColorPastelDeterministico(nombreSup)
+      const fillCls =
+        pctCumplimiento >= 100
+          ? 'fill-teal'
+          : pctCumplimiento >= 80
+            ? 'fill-blue'
+            : 'fill-rose'
+
+      const card = document.createElement('div')
+      card.className = 'supervisor-card'
+      card.innerHTML = `
+        <div class="supervisor-card-header">
+          <div class="supervisor-card-user-info">
+            <div class="supervisor-avatar pastel-${colorPastel}">${inicial}</div>
+            <div>
+              <div class="supervisor-title-text">${nombreSup}</div>
+              <div class="supervisor-sub-text">${sup.oficina || 'General'} · @${sup.usuario}</div>
+            </div>
+          </div>
+          ${renderizarPillPastel(sup.esAdmin ? 'Admin' : sup.rol || 'Supervisor')}
+        </div>
+
+        <div class="supervisor-stats-grid">
+          <div class="supervisor-stat-box">
+            <div class="supervisor-stat-num">${totalPracticantes}</div>
+            <div class="supervisor-stat-lbl">Practicantes</div>
+          </div>
+          <div class="supervisor-stat-box">
+            <div class="supervisor-stat-num" style="color: #0d9488;">${presentes}</div>
+            <div class="supervisor-stat-lbl">En oficina</div>
+          </div>
+          <div class="supervisor-stat-box">
+            <div class="supervisor-stat-num" style="color: #1d4ed8;">${pctCumplimiento}%</div>
+            <div class="supervisor-stat-lbl">Cumplimiento</div>
           </div>
         </div>
-        ${sup.esAdmin ? '<span class="badge-role-admin" style="font-size: 0.65rem;">ADMIN</span>' : `<span class="badge-role-usuario">${sup.rol || 'Supervisor'}</span>`}
-      </div>
 
-      <div class="supervisor-stats-grid">
-        <div class="supervisor-stat-box">
-          <div class="supervisor-stat-num">${totalPracticantes}</div>
-          <div class="supervisor-stat-lbl">Practicantes</div>
+        <div class="cal-progress-track" style="margin: 10px 0 12px 0;">
+          <div class="cal-progress-fill ${fillCls}" style="width: ${Math.min(100, pctCumplimiento)}%;"></div>
         </div>
-        <div class="supervisor-stat-box">
-          <div class="supervisor-stat-num" style="color: #10b981;">${presentes}</div>
-          <div class="supervisor-stat-lbl">En Oficina</div>
-        </div>
-        <div class="supervisor-stat-box">
-          <div class="supervisor-stat-num" style="color: #2563eb;">${pctCumplimiento}%</div>
-          <div class="supervisor-stat-lbl">Cumplimiento</div>
-        </div>
-      </div>
 
-      <div class="supervisor-card-footer">
-        <div style="font-size: 0.78rem; color: var(--slate-500);">
-          Horas: <strong>${formatearMinutos(minSemana)}</strong>
+        <div class="supervisor-card-footer">
+          <div style="font-size: 0.78rem; color: #64748b; font-variant-numeric: tabular-nums;">
+            Horas semana: <strong style="color:#0f172a;">${formatearMinutos(minSemana)}</strong>
+          </div>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm btn-ver-equipo"
+            onclick="enfocarEquipoSupervisor('${escaparAttrJS(supIdVal)}')"
+            title="Ver practicantes de ${nombreSup}"
+          >
+            Ver equipo →
+          </button>
         </div>
-        <button
-          type="button"
-          class="btn btn-outline btn-sm btn-ver-equipo"
-          onclick="enfocarEquipoSupervisor('${supIdVal}')"
-          title="Ver practicantes de ${sup.nombre || sup.usuario}"
-        >
-          Ver Equipo ▶
-        </button>
-      </div>
-    `
-    gridContainer.appendChild(card)
-  })
+      `
+      gridContainer.appendChild(card)
+    },
+  )
 }
 
 function enfocarEquipoSupervisor(idSupervisor) {
@@ -3943,6 +4293,8 @@ async function aplicarPresetRangoCalendario(preset) {
   const hoyDt = parsearFechaISOLocal(hoyISO) || new Date()
 
   if (preset === 'MES') {
+    appState.calendar.currentYear = hoyDt.getFullYear()
+    appState.calendar.currentMonth = hoyDt.getMonth()
     appState.calendar.rangoActivo = false
     appState.calendar.fechaInicio = null
     appState.calendar.fechaFin = null
@@ -3956,10 +4308,36 @@ async function aplicarPresetRangoCalendario(preset) {
     return
   }
 
+  if (preset === 'MES_PASADO') {
+    const mesPasadoDt = new Date(
+      hoyDt.getFullYear(),
+      hoyDt.getMonth() - 1,
+      1,
+      12,
+      0,
+      0,
+    )
+    appState.calendar.currentYear = mesPasadoDt.getFullYear()
+    appState.calendar.currentMonth = mesPasadoDt.getMonth()
+    appState.calendar.rangoActivo = false
+    appState.calendar.fechaInicio = null
+    appState.calendar.fechaFin = null
+    appState.calendar.presetActivo = 'MES_PASADO'
+    appState.calendar.selectedDateStr = null
+    await verificarYCargarHistoricoParaMes(
+      appState.calendar.currentYear,
+      appState.calendar.currentMonth,
+    )
+    renderizarPanelCalendario()
+    return
+  }
+
   let iniDt = new Date(hoyDt)
   let finDt = new Date(hoyDt)
 
-  if (preset === 'SEMANA') {
+  if (preset === 'HOY') {
+    // iniDt y finDt ya apuntan a hoyDt
+  } else if (preset === 'SEMANA') {
     const dow = hoyDt.getDay()
     const diffLunes = hoyDt.getDate() - dow + (dow === 0 ? -6 : 1)
     iniDt = new Date(hoyDt.getFullYear(), hoyDt.getMonth(), diffLunes, 12, 0, 0)
@@ -4027,12 +4405,43 @@ async function cambiarMesCalendario(delta) {
       appState.calendar.rangoActivo = false
       appState.calendar.fechaInicio = null
       appState.calendar.fechaFin = null
-      appState.calendar.presetActivo = 'MES'
+      appState.calendar.presetActivo = detectarPresetMesCalendario(
+        nuevoAnio,
+        nuevoMes,
+      )
     }
+  } else {
+    appState.calendar.presetActivo = detectarPresetMesCalendario(
+      nuevoAnio,
+      nuevoMes,
+    )
   }
 
   await verificarYCargarHistoricoParaMes(nuevoAnio, nuevoMes)
   renderizarPanelCalendario()
+}
+
+function detectarPresetMesCalendario(anio, mesIndex) {
+  const hoyISO = obtenerFechaHoyISO()
+  const hoyDt = parsearFechaISOLocal(hoyISO) || new Date()
+  if (anio === hoyDt.getFullYear() && mesIndex === hoyDt.getMonth()) {
+    return 'MES'
+  }
+  const mesPasadoDt = new Date(
+    hoyDt.getFullYear(),
+    hoyDt.getMonth() - 1,
+    1,
+    12,
+    0,
+    0,
+  )
+  if (
+    anio === mesPasadoDt.getFullYear() &&
+    mesIndex === mesPasadoDt.getMonth()
+  ) {
+    return 'MES_PASADO'
+  }
+  return 'MES_OTRO'
 }
 
 /**
@@ -4044,7 +4453,10 @@ async function seleccionarMesCalendario(mesIndex) {
   appState.calendar.rangoActivo = false
   appState.calendar.fechaInicio = null
   appState.calendar.fechaFin = null
-  appState.calendar.presetActivo = 'MES'
+  appState.calendar.presetActivo = detectarPresetMesCalendario(
+    appState.calendar.currentYear,
+    mesIndex,
+  )
 
   await verificarYCargarHistoricoParaMes(
     appState.calendar.currentYear,
@@ -4054,34 +4466,34 @@ async function seleccionarMesCalendario(mesIndex) {
 }
 
 /**
- * Vuelve al mes actual y selecciona la jornada de hoy
+ * Vuelve al mes actual y abre/enfoca la jornada de hoy
  */
 function irAMesActualCalendario() {
-  const hoy = new Date()
-  appState.calendar.currentYear = hoy.getFullYear()
-  appState.calendar.currentMonth = hoy.getMonth()
+  const hoyISO = obtenerFechaHoyISO()
+  const hoyDt = parsearFechaISOLocal(hoyISO) || new Date()
+  appState.calendar.currentYear = hoyDt.getFullYear()
+  appState.calendar.currentMonth = hoyDt.getMonth()
   appState.calendar.rangoActivo = false
   appState.calendar.fechaInicio = null
   appState.calendar.fechaFin = null
   appState.calendar.presetActivo = 'MES'
-  appState.calendar.selectedDateStr = obtenerFechaHoyISO()
+  appState.calendar.selectedDateStr = hoyISO
   renderizarPanelCalendario()
+  abrirDrawerCalendario({ modo: 'dia', fecha: hoyISO, tab: 'TODOS' })
 }
 
 /**
- * Selecciona (o deselecciona) un día del calendario para aislarlo en la lista lateral
+ * Selecciona un día del calendario y abre el Slide-Over Drawer con su detalle
  */
 function seleccionarDiaCalendario(fechaStr) {
-  if (appState.calendar.selectedDateStr === fechaStr) {
-    appState.calendar.selectedDateStr = null
-  } else {
-    appState.calendar.selectedDateStr = fechaStr
-  }
+  appState.calendar.selectedDateStr = fechaStr
+  abrirDrawerCalendario({ modo: 'dia', fecha: fechaStr, tab: 'TODOS' })
   renderizarPanelCalendario()
 }
 
 function limpiarDiaSeleccionadoCalendario() {
   appState.calendar.selectedDateStr = null
+  appState.calendar.drawerModo = 'periodo'
   renderizarPanelCalendario()
 }
 
@@ -4458,6 +4870,16 @@ function poblarSelectorSedesCalendario(mapaJornadasMes = {}) {
     selSede.value = 'TODAS'
     appState.calendar.filtroSede = 'TODAS'
   }
+
+  // Ocultar selector de Sede si solo hay 1 sede y no hay filtro activo (reduce ruido visual)
+  const sedeWrap = document.getElementById('cal-sede-filter-wrap')
+  if (sedeWrap) {
+    if (sedes.length > 1 || appState.calendar.filtroSede !== 'TODAS') {
+      sedeWrap.classList.remove('hidden')
+    } else {
+      sedeWrap.classList.add('hidden')
+    }
+  }
 }
 
 /**
@@ -4670,6 +5092,321 @@ function actualizarIndicadorDrilldownCalendario() {
   }
 }
 
+const PALETA_PASTEL_8 = [
+  'sky',
+  'teal',
+  'indigo',
+  'violet',
+  'emerald',
+  'cyan',
+  'blue',
+  'purple',
+]
+
+function obtenerColorPastelDeterministico(clave) {
+  const txt = String(clave || 'general')
+    .trim()
+    .toLowerCase()
+  let hash = 0
+  for (let i = 0; i < txt.length; i++) {
+    hash = (hash * 31 + txt.charCodeAt(i)) >>> 0
+  }
+  return PALETA_PASTEL_8[hash % PALETA_PASTEL_8.length]
+}
+
+function renderizarPillPastel(texto, titulo = '') {
+  const label = String(texto || 'General').trim()
+  const color = obtenerColorPastelDeterministico(label)
+  const safeTitle = escaparAttrJS(titulo || label)
+  return `<span class="pastel-pill pastel-${color}" title="${safeTitle}"><span class="pastel-dot"></span><span class="pastel-pill-text">${label}</span></span>`
+}
+
+function formatearFechaLargaCalendario(isoStr) {
+  const dt = parsearFechaISOLocal(isoStr)
+  if (!dt) return isoStr || '--'
+  const diasLargos = [
+    'Domingo',
+    'Lunes',
+    'Martes',
+    'Miércoles',
+    'Jueves',
+    'Viernes',
+    'Sábado',
+  ]
+  const diaNom = diasLargos[dt.getDay()]
+  const mesNom = MESES_NOMBRES[dt.getMonth()].toLowerCase()
+  return `${diaNom}, ${dt.getDate()} de ${mesNom} de ${dt.getFullYear()}`
+}
+
+function poblarSelectorSupervisorCalendario() {
+  const sel = document.getElementById('filtro-cal-supervisor')
+  if (!sel) return
+  const supervisores = obtenerSupervisoresDeMiOficina()
+  const valorActual = appState.filtroSupervisor || 'TODOS'
+
+  let html = '<option value="TODOS">Todos los supervisores</option>'
+  supervisores.forEach((s) => {
+    const val = s.idSupervisor || s.usuario
+    const nombre = s.nombre || s.usuario
+    const cant = contarPracticantesDeSupervisor(s)
+    html += `<option value="${escaparAttrJS(val)}">${nombre}${cant > 0 ? ` (${cant})` : ''}</option>`
+  })
+  sel.innerHTML = html
+  const existe =
+    valorActual === 'TODOS' ||
+    supervisores.some((s) => (s.idSupervisor || s.usuario) === valorActual)
+  sel.value = existe ? valorActual : 'TODOS'
+}
+
+function cambiarSupervisorDesdeCalendario(nuevoVal) {
+  cambiarFiltroSupervisor(nuevoVal || 'TODOS')
+}
+
+function renderizarBarraContextoCalendario(periodo, totalFiltradas) {
+  const cont = document.getElementById('cal-context-pills')
+  if (!cont) return
+
+  const pills = []
+  pills.push(
+    `<span class="cal-ctx-pill ctx-blue">${periodo.etiqueta} · ${totalFiltradas} ${totalFiltradas === 1 ? 'registro' : 'registros'}</span>`,
+  )
+
+  if (appState.filtroSupervisor && appState.filtroSupervisor !== 'TODOS') {
+    const supObj = obtenerSupervisoresDeMiOficina().find(
+      (s) =>
+        s.idSupervisor === appState.filtroSupervisor ||
+        s.usuario === appState.filtroSupervisor,
+    )
+    const nomSup = supObj ? supObj.nombre : appState.filtroSupervisor
+    pills.push(
+      `<span class="cal-ctx-pill ctx-teal">Supervisor: ${nomSup}<button type="button" class="cal-ctx-pill-clear" onclick="cambiarSupervisorDesdeCalendario('TODOS')" title="Quitar filtro de supervisor">✕</button></span>`,
+    )
+  }
+
+  if (
+    appState.calendar.filtroSede &&
+    appState.calendar.filtroSede !== 'TODAS'
+  ) {
+    pills.push(
+      `<span class="cal-ctx-pill">Sede: ${appState.calendar.filtroSede}<button type="button" class="cal-ctx-pill-clear" onclick="appState.calendar.filtroSede='TODAS';renderizarPanelCalendario()" title="Quitar filtro de sede">✕</button></span>`,
+    )
+  }
+
+  if (
+    appState.calendar.filtroEstado &&
+    appState.calendar.filtroEstado !== 'TODOS'
+  ) {
+    const cfg = CONFIG_ESTADOS_CALENDARIO.find(
+      (c) => c.key === appState.calendar.filtroEstado,
+    )
+    const etiq = cfg ? cfg.label : appState.calendar.filtroEstado
+    const cls =
+      appState.calendar.filtroEstado === 'TARDE' ||
+      appState.calendar.filtroEstado === 'FALTA'
+        ? 'ctx-rose'
+        : 'ctx-blue'
+    pills.push(
+      `<span class="cal-ctx-pill ${cls}">Estado: ${etiq}<button type="button" class="cal-ctx-pill-clear" onclick="seleccionarChipEstadoCalendario('TODOS')" title="Quitar filtro de estado">✕</button></span>`,
+    )
+  }
+
+  if (appState.calendar.drilldownPracticanteId) {
+    const nom =
+      appState.calendar.drilldownPracticanteNombre ||
+      appState.calendar.drilldownPracticanteId
+    pills.push(
+      `<span class="cal-ctx-pill ctx-blue">Enfocando: ${nom}<button type="button" class="cal-ctx-pill-clear" onclick="limpiarDrilldownCalendario()" title="Ver todos los practicantes">✕</button></span>`,
+    )
+  }
+
+  cont.innerHTML = pills.join('')
+}
+
+function renderizarKPIsCalendario(
+  mapaJornadasPeriodo,
+  mapaJornadasFiltradas,
+  periodo,
+) {
+  const diasHabiles = contarDiasHabilesTranscurridos(
+    periodo.inicio,
+    periodo.fin,
+  )
+
+  let totalJornadas = 0
+  let aTiempoPuro = 0
+  let tolerancia = 0
+  let tardanzas = 0
+  let faltas = 0
+  let permisos = 0
+  let feriados = 0
+  let enCurso = 0
+  let subtotalMinutos = 0
+
+  Object.values(mapaJornadasFiltradas || {}).forEach((lista) => {
+    if (!Array.isArray(lista)) return
+    lista.forEach(({ practicante: p, dia: d }) => {
+      totalJornadas++
+      const est = String(d.estado || '').toUpperCase()
+      if (est === 'FERIADO') {
+        feriados++
+        subtotalMinutos += Number(d.minutos || 0)
+      } else if (
+        est === 'PERMISO_COMPUTADO' ||
+        (d.incidencia && d.incidencia.tipo !== 'FALTA')
+      ) {
+        permisos++
+        subtotalMinutos += Number(d.minutos || 0)
+      } else if (est === 'FALTA') {
+        faltas++
+      } else if (est === 'EN_CURSO') {
+        enCurso++
+        const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
+        if (punt && punt.nivel === 'rojo') tardanzas++
+        else if (punt && punt.nivel === 'naranja') tolerancia++
+        else if (d.horaEntradaReal || d.entrada) aTiempoPuro++
+      } else if (est === 'COMPLETADO' || d.horaEntradaReal || d.entrada) {
+        const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
+        if (punt && punt.nivel === 'rojo') tardanzas++
+        else if (punt && punt.nivel === 'naranja') tolerancia++
+        else aTiempoPuro++
+        if (est === 'COMPLETADO') {
+          subtotalMinutos += Number(d.minutos || 0)
+        }
+      }
+    })
+  })
+
+  // Calcular meta acumulada para los practicantes visibles según filtros activos
+  const practicantesBase = new Map()
+  const drillId = (appState.calendar.drilldownPracticanteId || '')
+    .trim()
+    .toLowerCase()
+  const registrarMetaP = (p) => {
+    if (!p || !cumpleFiltrosBasePracticanteCalendario(p)) return
+    const clave = obtenerClavePracticante(p)
+    if (!clave) return
+    if (drillId && clave !== drillId) return
+    if (!practicantesBase.has(clave)) {
+      practicantesBase.set(clave, Number(p.metaDiariaMinutos) || 240)
+    }
+  }
+  ;(appState.practicantes || []).forEach(registrarMetaP)
+  Object.values(mapaJornadasPeriodo || {}).forEach((lista) => {
+    ;(lista || []).forEach(({ practicante: p }) => registrarMetaP(p))
+  })
+  let metaTotalMin = 0
+  practicantesBase.forEach((metaDiaria) => {
+    metaTotalMin += diasHabiles * metaDiaria
+  })
+
+  const aTiempoTotal = aTiempoPuro + tolerancia
+  const evaluablesPuntualidad = aTiempoTotal + tardanzas
+  const pctPuntualidad =
+    evaluablesPuntualidad > 0
+      ? Math.round((aTiempoTotal / evaluablesPuntualidad) * 100)
+      : 0
+  const totalAlertas = tardanzas + faltas
+  const balanceMin = subtotalMinutos - metaTotalMin
+
+  // KPI 1: Jornadas registradas
+  const elTotVal = document.getElementById('cal-kpi-total-val')
+  const elTotSub = document.getElementById('cal-kpi-total-sub')
+  const elTotFoot = document.getElementById('cal-kpi-total-foot')
+  const elTipTot = document.getElementById('cal-kpi-tip-total')
+  if (elTotVal) elTotVal.textContent = totalJornadas
+  if (elTotSub) {
+    elTotSub.textContent =
+      enCurso > 0
+        ? `${enCurso} en curso`
+        : `${diasHabiles} ${diasHabiles === 1 ? 'día hábil' : 'días hábiles'}`
+  }
+  if (elTotFoot) {
+    const extraPerm =
+      permisos + feriados > 0
+        ? `${permisos} permisos · ${feriados} feriados`
+        : `${practicantesBase.size} ${practicantesBase.size === 1 ? 'practicante en alcance' : 'practicantes en alcance'}`
+    elTotFoot.textContent = extraPerm
+  }
+  if (elTipTot) {
+    elTipTot.innerHTML = `<strong>¿Qué mide este número?</strong><p>Suma todas las jornadas con actividad real en el período (${totalJornadas} en ${diasHabiles} ${diasHabiles === 1 ? 'día hábil transcurrido' : 'días hábiles transcurridos'}). Haz clic para abrir el listado completo.</p>`
+  }
+
+  // KPI 2: Puntualidad (A Tiempo)
+  const elPuntVal = document.getElementById('cal-kpi-puntualidad-val')
+  const elPuntSub = document.getElementById('cal-kpi-puntualidad-sub')
+  const elPuntFoot = document.getElementById('cal-kpi-puntualidad-foot')
+  const elTipPunt = document.getElementById('cal-kpi-tip-puntualidad')
+  if (elPuntVal) {
+    elPuntVal.textContent =
+      evaluablesPuntualidad > 0 ? `${pctPuntualidad}%` : '—'
+  }
+  if (elPuntSub) {
+    elPuntSub.textContent = `${aTiempoTotal} a tiempo`
+  }
+  if (elPuntFoot) {
+    elPuntFoot.textContent =
+      tolerancia > 0
+        ? `${aTiempoPuro} exactas · ${tolerancia} en tolerancia`
+        : `${aTiempoPuro} entradas exactas`
+  }
+  if (elTipPunt) {
+    elTipPunt.innerHTML = `<strong>¿Cómo se calcula?</strong><p>${aTiempoTotal} de ${evaluablesPuntualidad} entradas marcadas llegaron puntualmente (${aTiempoPuro} exactas y ${tolerancia} dentro de los 5 min de tolerancia). Haz clic para verlas en el panel lateral.</p>`
+  }
+
+  // KPI 3: Tardanzas y Faltas
+  const elAlertVal = document.getElementById('cal-kpi-alertas-val')
+  const elAlertSub = document.getElementById('cal-kpi-alertas-sub')
+  const elAlertFoot = document.getElementById('cal-kpi-alertas-foot')
+  const elTipAlert = document.getElementById('cal-kpi-tip-alertas')
+  if (elAlertVal) elAlertVal.textContent = totalAlertas
+  if (elAlertSub) {
+    elAlertSub.textContent = `${tardanzas} tarde · ${faltas} faltas`
+    elAlertSub.className = `cal-kpi-delta ${totalAlertas > 0 ? 'delta-rose' : 'delta-teal'}`
+  }
+  if (elAlertFoot) {
+    elAlertFoot.textContent =
+      totalAlertas > 0
+        ? 'Clic para revisar cada incidencia'
+        : 'Sin tardanzas ni faltas en el período'
+  }
+  if (elTipAlert) {
+    elTipAlert.innerHTML = `<strong>¿Qué incluye?</strong><p>Agrupa ${tardanzas} ${tardanzas === 1 ? 'llegada tarde' : 'llegadas tarde'} (más de 5 min) y ${faltas} ${faltas === 1 ? 'falta' : 'faltas'} sin permiso autorizado. Haz clic para revisarlas al instante.</p>`
+  }
+
+  // KPI 4: Horas Computadas vs Meta
+  const elHrsVal = document.getElementById('cal-kpi-horas-val')
+  const elHrsSub = document.getElementById('cal-kpi-horas-sub')
+  const elHrsFoot = document.getElementById('cal-kpi-horas-foot')
+  const elTipHrs = document.getElementById('cal-kpi-tip-horas')
+  if (elHrsVal) elHrsVal.textContent = formatearMinutos(subtotalMinutos)
+  if (elHrsSub) {
+    if (balanceMin > 0) {
+      elHrsSub.textContent = `+${formatearMinutos(balanceMin)}`
+      elHrsSub.className = 'cal-kpi-delta delta-teal'
+    } else if (balanceMin < 0) {
+      elHrsSub.textContent = formatearMinutos(balanceMin)
+      elHrsSub.className = 'cal-kpi-delta delta-rose'
+    } else {
+      elHrsSub.textContent = 'Al día'
+      elHrsSub.className = 'cal-kpi-delta delta-slate'
+    }
+  }
+  if (elHrsFoot) {
+    const pctMeta =
+      metaTotalMin > 0 ? Math.round((subtotalMinutos / metaTotalMin) * 100) : 0
+    elHrsFoot.textContent = `Meta: ${formatearMinutos(metaTotalMin)}${metaTotalMin > 0 ? ` (${pctMeta}%)` : ''}`
+  }
+  if (elTipHrs) {
+    elTipHrs.innerHTML = `<strong>¿Cómo se calcula?</strong><p>Suma las horas completadas más permisos autorizados y feriados (${formatearMinutos(subtotalMinutos)}) frente a la meta de ${diasHabiles} días hábiles (${formatearMinutos(metaTotalMin)}). Haz clic para ir al resumen por practicante.</p>`
+  }
+}
+
+function enfocarTablaResumenCalendario() {
+  const sec = document.getElementById('cal-summary-section')
+  if (!sec) return
+  sec.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
 /**
  * Renderiza la vista completa del panel del calendario
  */
@@ -4679,8 +5416,9 @@ function renderizarPanelCalendario() {
   const { currentYear, currentMonth, selectedDateStr } = appState.calendar
   const periodo = obtenerPeriodoActivoCalendario()
 
-  // 1. Títulos, Controles de rango y Badges del encabezado del calendario
+  // 1. Controles de rango, supervisor y encabezados del calendario
   sincronizarControlesRangoCalendario()
+  poblarSelectorSupervisorCalendario()
   actualizarIndicadorDrilldownCalendario()
 
   const elMonthName = document.getElementById('cal-month-name')
@@ -4696,7 +5434,7 @@ function renderizarPanelCalendario() {
     periodo.fin,
   )
 
-  // 3. Poblar y sincronizar dinámicamente Sede, Estados y Tags (Chips) con base en el periodo
+  // 3. Poblar y sincronizar dinámicamente Sede (oculta si hay <= 1)
   poblarSelectorSedesCalendario(mapaJornadasPeriodo)
   actualizarFiltrosYChipsEstadoCalendario(mapaJornadasPeriodo)
 
@@ -4713,10 +5451,10 @@ function renderizarPanelCalendario() {
 
   const btnReset = document.getElementById('btn-reset-cal-filtros')
   if (btnReset) {
-    btnReset.style.display = hayFiltrosActivos ? 'inline-flex' : 'none'
+    btnReset.classList.toggle('hidden', !hayFiltrosActivos)
   }
 
-  // 5. Aplicar filtros a las jornadas del periodo activo (para grilla y panel lateral)
+  // 5. Aplicar filtros a las jornadas del periodo activo
   let totalJornadasPeriodoFiltradas = 0
   const mapaJornadasFiltradas = {}
 
@@ -4727,19 +5465,21 @@ function renderizarPanelCalendario() {
   })
 
   if (elBadgeCount) {
-    elBadgeCount.textContent = `${totalJornadasPeriodoFiltradas} jornadas`
+    elBadgeCount.textContent = `${totalJornadasPeriodoFiltradas} ${totalJornadasPeriodoFiltradas === 1 ? 'jornada' : 'jornadas'}`
   }
-  const elContadorGeneral = document.getElementById('cal-contador-general')
-  if (elContadorGeneral) {
-    elContadorGeneral.textContent = periodo.esRangoPersonalizado
-      ? `${totalJornadasPeriodoFiltradas} registros (${periodo.etiquetaCorta})`
-      : `${totalJornadasPeriodoFiltradas} registros en ${MESES_NOMBRES[currentMonth]}`
+  const elDrawerBtnCnt = document.getElementById('cal-open-drawer-count')
+  if (elDrawerBtnCnt) {
+    elDrawerBtnCnt.textContent = totalJornadasPeriodoFiltradas
   }
 
-  // 6. Renderizar la tira interactiva de 12 meses
+  // 6. Barra de contexto activo y 4 Tarjetas KPI clicables
+  renderizarBarraContextoCalendario(periodo, totalJornadasPeriodoFiltradas)
+  renderizarKPIsCalendario(mapaJornadasPeriodo, mapaJornadasFiltradas, periodo)
+
+  // 7. Tira interactiva de 12 meses
   renderizarTiraMeses(currentYear, currentMonth)
 
-  // 7. Renderizar la grilla de días del mes visible (destacando el rango activo si aplica)
+  // 8. Grilla mensual de días a ancho completo
   renderizarGrillaDiasCalendario(
     currentYear,
     currentMonth,
@@ -4748,11 +5488,18 @@ function renderizarPanelCalendario() {
     periodo,
   )
 
-  // 8. Renderizar el listado del panel lateral ("la tabla al costado") con agrupación y orden
-  renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodo)
+  // 9. Actualizar Slide-Over Drawer si está abierto (o sincronizar encabezados)
+  if (appState.calendar.drawerAbierto) {
+    renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodo)
+  }
 
-  // 9. Renderizar tabla resumen consolidada por practicante debajo del calendario
+  // 10. Tabla resumen consolidada por practicante (con sub-tabla inline)
   renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo)
+
+  // 11. Si el modal de Reporte de Descuentos está abierto, actualizarlo en vivo
+  if (appState.reporteDescuentos && appState.reporteDescuentos.abierto) {
+    renderizarModalReporteDescuentos()
+  }
 }
 
 /**
@@ -4929,6 +5676,31 @@ function renderizarGrillaDiasCalendario(
     else if (colIndex >= 5) alignClass = 'align-right'
 
     const posVerticalClass = dia > 14 ? 'pos-top' : 'pos-bottom'
+    const okDayCount = aTiempoCount + toleranciaCount
+    const alertDayCount = tardeCount + faltaCount
+    const permDayCount = permisoCount + feriadoCount
+
+    let microResumenHtml = ''
+    if (hasData) {
+      const tags = []
+      if (okDayCount > 0) {
+        tags.push(`<span class="day-mini-tag tag-ok">${okDayCount} OK</span>`)
+      }
+      if (alertDayCount > 0) {
+        tags.push(
+          `<span class="day-mini-tag tag-alert">${alertDayCount} ${alertDayCount === 1 ? 'alerta' : 'alertas'}</span>`,
+        )
+      } else if (enCursoCount > 0) {
+        tags.push(
+          `<span class="day-mini-tag tag-live">${enCursoCount} en curso</span>`,
+        )
+      } else if (permDayCount > 0 && okDayCount === 0) {
+        tags.push(
+          `<span class="day-mini-tag">${permDayCount} ${permDayCount === 1 ? 'perm.' : 'perms.'}</span>`,
+        )
+      }
+      microResumenHtml = tags.join('')
+    }
 
     htmlDays += `
       <div
@@ -4938,24 +5710,26 @@ function renderizarGrillaDiasCalendario(
       >
         <div class="day-header">
           <span class="day-number">${dia}</span>
-          ${hasData ? `<span class="day-article-badge">${jornadasDia.length}</span>` : ''}
+          ${hasData ? `<span class="day-count-pill">${jornadasDia.length}</span>` : ''}
         </div>
 
         ${
           hasData
             ? `
-          <div class="day-footer">
-            <div class="day-dots-wrap">
-              ${aTiempoCount > 0 ? '<span class="day-dot verde" title="A tiempo"></span>' : ''}
-              ${toleranciaCount > 0 ? '<span class="day-dot naranja" title="Con tolerancia"></span>' : ''}
-              ${tardeCount > 0 ? '<span class="day-dot rojo" title="Tarde"></span>' : ''}
-              ${faltaCount > 0 ? '<span class="day-dot rojo" title="Faltas"></span>' : ''}
-              ${permisoCount > 0 || feriadoCount > 0 ? '<span class="day-dot morado" title="Permiso / Feriado"></span>' : ''}
-              ${enCursoCount > 0 ? '<span class="day-dot azul pulse" title="Jornada en curso"></span>' : ''}
+          <div class="day-metrics-stack">
+            <div class="day-prop-bar" aria-hidden="true">
+              ${aTiempoCount > 0 ? `<span class="day-prop-seg seg-teal" style="flex: ${aTiempoCount};"></span>` : ''}
+              ${toleranciaCount > 0 ? `<span class="day-prop-seg seg-amber" style="flex: ${toleranciaCount};"></span>` : ''}
+              ${alertDayCount > 0 ? `<span class="day-prop-seg seg-rose" style="flex: ${alertDayCount};"></span>` : ''}
+              ${permDayCount > 0 ? `<span class="day-prop-seg seg-violet" style="flex: ${permDayCount};"></span>` : ''}
+              ${enCursoCount > 0 ? `<span class="day-prop-seg seg-blue" style="flex: ${enCursoCount};"></span>` : ''}
+            </div>
+            <div class="day-mini-summary">
+              ${microResumenHtml}
             </div>
           </div>
 
-          <!-- Despliegue Blanco Nube (Tooltip interactivo al hover) -->
+          <!-- Tooltip Blanco Minimalista al hover -->
           <div class="cal-cloud-tooltip ${posVerticalClass} ${alignClass}" onclick="event.stopPropagation()">
             <div class="cloud-tip-head">
               <span class="cloud-tip-title">${dia} ${MESES_NOMBRES[currentMonth]} ${currentYear}</span>
@@ -4969,7 +5743,7 @@ function renderizarGrillaDiasCalendario(
                 <div class="cloud-tip-row">
                   <div class="cloud-tip-row-left">
                     <span class="cloud-tip-dot" style="background: #10b981;"></span>
-                    <span>A tiempo:</span>
+                    <span>A tiempo</span>
                   </div>
                   <strong class="cloud-tip-num">${aTiempoCount}</strong>
                 </div>
@@ -4982,7 +5756,7 @@ function renderizarGrillaDiasCalendario(
                 <div class="cloud-tip-row">
                   <div class="cloud-tip-row-left">
                     <span class="cloud-tip-dot" style="background: #f59e0b;"></span>
-                    <span>Tolerancia:</span>
+                    <span>Tolerancia</span>
                   </div>
                   <strong class="cloud-tip-num">${toleranciaCount}</strong>
                 </div>
@@ -4994,8 +5768,8 @@ function renderizarGrillaDiasCalendario(
                   ? `
                 <div class="cloud-tip-row">
                   <div class="cloud-tip-row-left">
-                    <span class="cloud-tip-dot" style="background: #ef4444;"></span>
-                    <span>Tardanzas:</span>
+                    <span class="cloud-tip-dot" style="background: #fb7185;"></span>
+                    <span>Tardanzas</span>
                   </div>
                   <strong class="cloud-tip-num">${tardeCount}</strong>
                 </div>
@@ -5007,8 +5781,8 @@ function renderizarGrillaDiasCalendario(
                   ? `
                 <div class="cloud-tip-row">
                   <div class="cloud-tip-row-left">
-                    <span class="cloud-tip-dot" style="background: #dc2626;"></span>
-                    <span>Faltas:</span>
+                    <span class="cloud-tip-dot" style="background: #e11d48;"></span>
+                    <span>Faltas</span>
                   </div>
                   <strong class="cloud-tip-num">${faltaCount}</strong>
                 </div>
@@ -5020,8 +5794,8 @@ function renderizarGrillaDiasCalendario(
                   ? `
                 <div class="cloud-tip-row">
                   <div class="cloud-tip-row-left">
-                    <span class="cloud-tip-dot" style="background: var(--primary);"></span>
-                    <span>Permisos:</span>
+                    <span class="cloud-tip-dot" style="background: #8b5cf6;"></span>
+                    <span>Permisos</span>
                   </div>
                   <strong class="cloud-tip-num">${permisoCount}</strong>
                 </div>
@@ -5033,8 +5807,8 @@ function renderizarGrillaDiasCalendario(
                   ? `
                 <div class="cloud-tip-row">
                   <div class="cloud-tip-row-left">
-                    <span class="cloud-tip-dot" style="background: var(--primary);"></span>
-                    <span>Feriado:</span>
+                    <span class="cloud-tip-dot" style="background: #8b5cf6;"></span>
+                    <span>Feriado</span>
                   </div>
                   <strong class="cloud-tip-num">${feriadoCount}</strong>
                 </div>
@@ -5047,7 +5821,7 @@ function renderizarGrillaDiasCalendario(
                 <div class="cloud-tip-row">
                   <div class="cloud-tip-row-left">
                     <span class="cloud-tip-dot" style="background: #2563eb;"></span>
-                    <span>En curso:</span>
+                    <span>En curso</span>
                   </div>
                   <strong class="cloud-tip-num">${enCursoCount}</strong>
                 </div>
@@ -5058,10 +5832,7 @@ function renderizarGrillaDiasCalendario(
 
             <div class="cloud-tip-status">
               ${Object.entries(conteoSedesDia)
-                .map(([ofi, cnt], idx) => {
-                  const colorClase = idx % 2 === 0 ? 'verde' : 'morado'
-                  return `<span class="tip-status-pill ${colorClase}">${cnt} ${ofi}</span>`
-                })
+                .map(([ofi, cnt]) => renderizarPillPastel(`${cnt} ${ofi}`, ofi))
                 .join('')}
             </div>
           </div>
@@ -5247,30 +6018,147 @@ function ordenarListaJornadasCostado(lista, criterio) {
   return copia
 }
 
-function renderizarTarjetaJornadaCostado(p, d) {
+function obtenerEstadoPillMinimalista(p, d) {
   const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
-  let puntHtml = '<span class="cell-pill cell-pending">Sin registro</span>'
-  if (d.estado === 'COMPLETADO' || d.horaEntradaReal || d.entrada) {
-    puntHtml = '<span class="cell-pill cell-completed">A tiempo</span>'
-    if (punt) {
-      if (punt.nivel === 'naranja') {
-        puntHtml = `<span class="cell-pill cell-pending">Tolerancia (+${punt.minutosTarde}m)</span>`
-      } else if (punt.nivel === 'rojo') {
-        puntHtml = `<span class="cell-pill cell-incident">Tarde (+${punt.minutosTarde}m)</span>`
-      }
+  const est = String(d.estado || '').toUpperCase()
+  if (est === 'FALTA') {
+    return '<span class="cal-status-pill st-rose">Falta</span>'
+  }
+  if (est === 'PERMISO_COMPUTADO') {
+    return '<span class="cal-status-pill st-violet">Permiso autorizado</span>'
+  }
+  if (est === 'FERIADO') {
+    return '<span class="cal-status-pill st-violet">Feriado</span>'
+  }
+  if (est === 'EN_CURSO') {
+    if (punt && punt.nivel === 'rojo') {
+      return `<span class="cal-status-pill st-blue">En curso · Tarde +${punt.minutosTarde}m</span>`
     }
+    return '<span class="cal-status-pill st-blue">En curso</span>'
+  }
+  if (est === 'COMPLETADO' || d.horaEntradaReal || d.entrada) {
+    if (punt && punt.nivel === 'rojo') {
+      return `<span class="cal-status-pill st-rose">Tarde (+${punt.minutosTarde}m)</span>`
+    }
+    if (punt && punt.nivel === 'naranja') {
+      return `<span class="cal-status-pill st-amber">Tolerancia (+${punt.minutosTarde}m)</span>`
+    }
+    return '<span class="cal-status-pill st-teal">A tiempo</span>'
+  }
+  return '<span class="cal-status-pill st-slate">Sin registro</span>'
+}
+
+function clasificarTabDrawerJornada(p, d) {
+  const estFiltro = determinarEstadoFiltro(d, p)
+  if (estFiltro === 'A_TIEMPO' || estFiltro === 'TOLERANCIA') return 'A_TIEMPO'
+  if (estFiltro === 'TARDE' || estFiltro === 'FALTA') return 'ALERTAS'
+  return 'OTROS'
+}
+
+function abrirDrawerCalendario(opciones = {}) {
+  const overlay = document.getElementById('cal-drawer-overlay')
+  if (!overlay) return
+
+  if (opciones.modo === 'dia' && opciones.fecha) {
+    appState.calendar.drawerModo = 'dia'
+    appState.calendar.selectedDateStr = opciones.fecha
+  } else if (opciones.modo === 'periodo') {
+    appState.calendar.drawerModo = 'periodo'
+    appState.calendar.selectedDateStr = null
   }
 
-  if (d.estado === 'FALTA') {
-    puntHtml = '<span class="cell-pill cell-incident">Falta</span>'
-  } else if (d.estado === 'PERMISO_COMPUTADO') {
-    puntHtml =
-      '<span class="cell-pill cell-completed">Permiso Autorizado</span>'
-  } else if (d.estado === 'FERIADO') {
-    puntHtml = '<span class="cell-pill cell-holiday">Feriado</span>'
-  } else if (d.estado === 'EN_CURSO') {
-    puntHtml = '<span class="cell-pill cell-current pulse">En curso</span>'
+  if (opciones.tab) {
+    appState.calendar.drawerTab = opciones.tab
   }
+
+  // Acordeones siempre colapsados por defecto al abrir el panel
+  appState.calendar.drawerExpandedGroups = {}
+  appState.calendar.drawerAbierto = true
+  document.body.style.overflow = 'hidden'
+
+  overlay.classList.remove('hidden')
+  overlay.setAttribute('aria-hidden', 'false')
+  requestAnimationFrame(() => {
+    overlay.classList.add('is-open')
+  })
+
+  renderizarListaCostadoCalendario()
+}
+
+function abrirDrawerDesdeKPI(tab) {
+  abrirDrawerCalendario({ modo: 'periodo', tab: tab || 'TODOS' })
+}
+
+function cerrarDrawerCalendario() {
+  const overlay = document.getElementById('cal-drawer-overlay')
+  appState.calendar.drawerAbierto = false
+  document.body.style.overflow = ''
+  if (appState.calendar.selectedDateStr) {
+    appState.calendar.selectedDateStr = null
+    document
+      .querySelectorAll('#calendar-days-grid .cal-day-cell.selected-day')
+      .forEach((el) => el.classList.remove('selected-day'))
+    const hayFiltrosActivos =
+      appState.calendar.presetActivo !== 'SEMANA' ||
+      !!appState.calendar.drilldownPracticanteId ||
+      appState.calendar.filtroSede !== 'TODAS' ||
+      appState.calendar.filtroEstado !== 'TODOS' ||
+      (appState.filtroTextoPracticante &&
+        appState.filtroTextoPracticante !== '') ||
+      (appState.filtroSupervisor && appState.filtroSupervisor !== 'TODOS')
+    const btnReset = document.getElementById('btn-reset-cal-filtros')
+    if (btnReset) btnReset.classList.toggle('hidden', !hayFiltrosActivos)
+  }
+  if (!overlay) return
+  overlay.classList.remove('is-open')
+  overlay.setAttribute('aria-hidden', 'true')
+  setTimeout(() => {
+    if (!appState.calendar.drawerAbierto) {
+      overlay.classList.add('hidden')
+    }
+  }, 210)
+}
+
+function cambiarTabDrawerCalendario(tab) {
+  appState.calendar.drawerTab = tab || 'TODOS'
+  appState.calendar.drawerExpandedGroups = {}
+  renderizarListaCostadoCalendario()
+}
+
+function cambiarDrawerAModoPeriodo() {
+  appState.calendar.drawerModo = 'periodo'
+  appState.calendar.selectedDateStr = null
+  appState.calendar.drawerExpandedGroups = {}
+  renderizarPanelCalendario()
+}
+
+function navegarDiaEnDrawer(delta) {
+  const periodo = obtenerPeriodoActivoCalendario()
+  const mapaRaw = recopilarJornadasPorRango(periodo.inicio, periodo.fin)
+  const fechasConDatos = Object.keys(mapaRaw)
+    .filter((f) => filtrarJornadas(mapaRaw[f]).length > 0)
+    .sort()
+
+  if (fechasConDatos.length === 0) return
+
+  const actual = appState.calendar.selectedDateStr
+  let idx = fechasConDatos.indexOf(actual)
+  if (idx === -1) {
+    idx = delta > 0 ? 0 : fechasConDatos.length - 1
+  } else {
+    idx += delta
+  }
+
+  if (idx < 0 || idx >= fechasConDatos.length) return
+
+  appState.calendar.selectedDateStr = fechasConDatos[idx]
+  appState.calendar.drawerModo = 'dia'
+  renderizarPanelCalendario()
+}
+
+function renderizarTarjetaJornadaCostado(p, d) {
+  const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
+  const puntHtml = obtenerEstadoPillMinimalista(p, d)
 
   const hEnt = d.horaEntradaReal
     ? formatearHoraSinSegundos(d.horaEntradaReal)
@@ -5282,26 +6170,22 @@ function renderizarTarjetaJornadaCostado(p, d) {
   const metaDiaria = p.metaDiariaMinutos || 240
   const cumplioMeta = minutosTotal >= metaDiaria
 
-  // Determinación de color para Entrada (E:)
-  let colorE = 'gris'
+  // Color calmado para Entrada (E:)
+  let colorE = 'slate'
   if (d.estado === 'FALTA') {
-    colorE = 'rojo'
+    colorE = 'rose'
   } else if (hEnt !== '--') {
-    if (punt && punt.nivel === 'rojo') {
-      colorE = 'rojo'
-    } else if (punt && punt.nivel === 'naranja') {
-      colorE = 'naranja'
-    } else {
-      colorE = 'verde'
-    }
+    if (punt && punt.nivel === 'rojo') colorE = 'rose'
+    else if (punt && punt.nivel === 'naranja') colorE = 'amber'
+    else colorE = 'teal'
   } else if (d.estado === 'PERMISO_COMPUTADO') {
-    colorE = 'verde'
+    colorE = 'teal'
   }
 
-  // Determinación de color para Salida (S:)
-  let colorS = 'gris'
+  // Color calmado para Salida (S:)
+  let colorS = 'slate'
   if (d.estado === 'FALTA') {
-    colorS = 'rojo'
+    colorS = 'rose'
   } else if (hSal !== '--') {
     const extraerMin = (val) => {
       const match = String(val).match(/(\d{1,2}):(\d{2})/)
@@ -5311,54 +6195,53 @@ function renderizarTarjetaJornadaCostado(p, d) {
     const minSalReal = extraerMin(hSal)
     const minSalOficial = extraerMin(p.horaSalidaOficial)
     if (minSalReal >= minSalOficial) {
-      colorS = 'verde'
+      colorS = 'teal'
     } else {
       const diffSal = minSalOficial - minSalReal
-      colorS = diffSal <= 10 ? 'naranja' : 'rojo'
+      colorS = diffSal <= 10 ? 'amber' : 'rose'
     }
   } else if (d.estado === 'EN_CURSO') {
-    colorS = 'azul'
+    colorS = 'blue'
   }
 
   const idEscapado = escaparAttrJS(p.idPracticante || p.usuario)
   const fechaEscapada = escaparAttrJS(d.fecha)
+  const supNombre = p.supervisorNombre || p.supervisor || 'General'
 
   return `
-    <div class="side-practicante-card">
-      <div class="side-card-top">
-        <span class="side-card-name" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="Ver detalle exhaustivo de la jornada">
-          ${p.nombre || p.usuario}
-        </span>
-        <div class="side-card-badges">
-          <span class="modal-chip-sede">${p.oficina || 'General'}</span>
-          <span class="card-supervisor-badge" title="Supervisor asignado">
-            ${p.supervisorNombre || p.supervisor || 'General'}
-          </span>
+    <div class="cal-drawer-card">
+      <div class="cal-drawer-card-top">
+        <div style="min-width: 0; flex: 1;">
+          <div
+            class="cal-drawer-card-name"
+            onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')"
+            title="Ver detalle y editar jornada"
+          >
+            ${p.nombre || p.usuario}
+          </div>
+          <div class="cal-drawer-card-meta">
+            Horario: ${formatearHoraSinSegundos(p.horaEntradaOficial)} – ${formatearHoraSinSegundos(p.horaSalidaOficial)}${d.fecha ? ` · ${formatearFechaCortaDisplay(d.fecha)}` : ''}
+          </div>
         </div>
+        ${renderizarPillPastel(supNombre, `Supervisor: ${supNombre}`)}
       </div>
 
-      <div class="side-card-schedule">
-        <span>Oficial: ${formatearHoraSinSegundos(p.horaEntradaOficial)} - ${formatearHoraSinSegundos(p.horaSalidaOficial)}</span>
-        ${d.fecha ? `<span style="color: var(--slate-400);">(${formatearFechaCortaDisplay(d.fecha)})</span>` : ''}
-      </div>
-
-      <div class="side-card-times-row">
-        <span class="cal-time-pill pill-${colorE}">E: <strong>${hEnt}</strong></span>
-        <span class="cal-time-pill pill-${colorS}">S: <strong>${hSal}</strong></span>
-        <span class="side-card-total-time ${cumplioMeta ? 'meta-ok' : 'meta-short'}">
+      <div class="cal-drawer-card-mid">
+        <span class="cal-drawer-time-pill tp-${colorE}">E: <strong>${hEnt}</strong></span>
+        <span class="cal-drawer-time-pill tp-${colorS}">S: <strong>${hSal}</strong></span>
+        <span class="cal-drawer-hours ${cumplioMeta ? 'meta-ok' : 'meta-short'}">
           ${formatearMinutos(minutosTotal)}
         </span>
       </div>
 
-      <div class="side-card-footer">
+      <div class="cal-drawer-card-foot">
         ${puntHtml}
         <button
           type="button"
-          class="btn-side-detail"
+          class="cal-drawer-detail-btn"
           onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')"
-          title="Abrir modal con todos los detalles de la jornada"
         >
-          Ver Detalle ▶
+          Ver detalle ›
         </button>
       </div>
     </div>
@@ -5367,7 +6250,7 @@ function renderizarTarjetaJornadaCostado(p, d) {
 
 function cambiarAgrupacionCostadoCalendario(nuevoGrupo) {
   appState.calendar.sideGroupBy = nuevoGrupo || 'DIA'
-  appState.calendar.sideCollapsedGroups = {}
+  appState.calendar.drawerExpandedGroups = {}
   renderizarListaCostadoCalendario()
 }
 
@@ -5377,23 +6260,30 @@ function cambiarOrdenCostadoCalendario(nuevoOrden) {
 }
 
 function toggleGrupoCostadoCalendario(groupKey) {
-  if (!appState.calendar.sideCollapsedGroups) {
-    appState.calendar.sideCollapsedGroups = {}
+  if (!appState.calendar.drawerExpandedGroups) {
+    appState.calendar.drawerExpandedGroups = {}
   }
-  appState.calendar.sideCollapsedGroups[groupKey] =
-    !appState.calendar.sideCollapsedGroups[groupKey]
+  const bodyEl = document.getElementById('cal-side-practicantes-list')
+  const prevScrollTop = bodyEl ? bodyEl.scrollTop : 0
+  appState.calendar.drawerExpandedGroups[groupKey] =
+    !appState.calendar.drawerExpandedGroups[groupKey]
   renderizarListaCostadoCalendario()
+  if (bodyEl) {
+    bodyEl.scrollTop = prevScrollTop
+  }
 }
 
 /**
- * Renderiza la lista lateral ("la tabla al costado") con agrupación y ordenamiento
+ * Renderiza el contenido del Slide-Over Drawer con pestañas segmentadas y acordeones colapsados por defecto
  */
 function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
   const container = document.getElementById('cal-side-practicantes-list')
-  const titleEl = document.getElementById('cal-side-title')
-  const subtitleEl = document.getElementById('cal-side-subtitle')
-  const countEl = document.getElementById('cal-side-count')
-  const btnClearDay = document.getElementById('btn-cal-side-clear-day')
+  const eyebrowEl = document.getElementById('cal-drawer-eyebrow')
+  const titleEl = document.getElementById('cal-drawer-title')
+  const subtitleEl = document.getElementById('cal-drawer-subtitle')
+  const dayNavEl = document.getElementById('cal-drawer-day-nav')
+  const btnPrevDay = document.getElementById('btn-drawer-prev-day')
+  const btnNextDay = document.getElementById('btn-drawer-next-day')
   const selGroup = document.getElementById('cal-side-group-by')
   const selSort = document.getElementById('cal-side-sort-by')
 
@@ -5404,7 +6294,9 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
     sideFilterSearch,
     sideGroupBy,
     sideSortBy,
-    sideCollapsedGroups,
+    drawerExpandedGroups,
+    drawerTab,
+    drawerModo,
   } = appState.calendar
 
   if (selGroup) selGroup.value = sideGroupBy || 'DIA'
@@ -5420,31 +6312,49 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
     })
   }
 
-  let jornadasAMostrar = []
+  const fechasDisponibles = Object.keys(mapaJornadasFiltradas)
+    .filter((f) => (mapaJornadasFiltradas[f] || []).length > 0)
+    .sort()
+
+  let jornadasBase = []
   let modoVista = 'periodo'
 
-  if (selectedDateStr && mapaJornadasFiltradas[selectedDateStr]) {
-    jornadasAMostrar = [...mapaJornadasFiltradas[selectedDateStr]]
+  if (
+    drawerModo === 'dia' &&
+    selectedDateStr &&
+    mapaJornadasFiltradas[selectedDateStr]
+  ) {
+    jornadasBase = [...mapaJornadasFiltradas[selectedDateStr]]
+    modoVista = 'dia'
+  } else if (drawerModo === 'dia' && selectedDateStr) {
+    jornadasBase = []
     modoVista = 'dia'
   } else {
     modoVista = 'periodo'
     Object.keys(mapaJornadasFiltradas).forEach((fecha) => {
-      jornadasAMostrar.push(...mapaJornadasFiltradas[fecha])
+      jornadasBase.push(...mapaJornadasFiltradas[fecha])
     })
   }
 
-  if (btnClearDay) {
+  // Navegación ‹ Día anterior / Día siguiente ›
+  if (dayNavEl) {
     if (modoVista === 'dia' && selectedDateStr) {
-      btnClearDay.classList.remove('hidden')
+      dayNavEl.classList.remove('hidden')
+      const idxDia = fechasDisponibles.indexOf(selectedDateStr)
+      if (btnPrevDay) btnPrevDay.disabled = idxDia <= 0
+      if (btnNextDay) {
+        btnNextDay.disabled =
+          idxDia === -1 || idxDia >= fechasDisponibles.length - 1
+      }
     } else {
-      btnClearDay.classList.add('hidden')
+      dayNavEl.classList.add('hidden')
     }
   }
 
-  // Filtro de búsqueda rápida en el panel lateral
+  // Filtro de búsqueda rápida dentro del Drawer
   if (sideFilterSearch) {
     const q = sideFilterSearch.toLowerCase()
-    jornadasAMostrar = jornadasAMostrar.filter(({ practicante: p, dia: d }) => {
+    jornadasBase = jornadasBase.filter(({ practicante: p, dia: d }) => {
       return (
         String(p.nombre || '')
           .toLowerCase()
@@ -5465,37 +6375,75 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
     })
   }
 
-  // Actualizar encabezados
-  if (titleEl) {
-    if (modoVista === 'dia' && selectedDateStr) {
-      titleEl.innerHTML = `📅 Asistencia del <strong>${formatearFechaCortaDisplay(selectedDateStr)}</strong>`
-      if (subtitleEl)
-        subtitleEl.textContent = `Mostrando practicantes con registro en este día`
-    } else if (periodo.esRangoPersonalizado) {
-      titleEl.innerHTML = `📅 Asistencia: <strong>${periodo.etiqueta}</strong>`
-      if (subtitleEl)
-        subtitleEl.textContent = `Rango personalizado • Haz clic en un día para aislarlo`
-    } else {
-      titleEl.innerHTML = `📅 Asistencia de <strong>${periodo.etiqueta}</strong>`
-      if (subtitleEl)
-        subtitleEl.textContent = `Selecciona un día del calendario para aislar una jornada`
-    }
-  }
+  // Conteos por pestaña segmentada
+  let cntATiempo = 0
+  let cntAlertas = 0
+  let cntOtros = 0
+  jornadasBase.forEach(({ practicante: p, dia: d }) => {
+    const cat = clasificarTabDrawerJornada(p, d)
+    if (cat === 'A_TIEMPO') cntATiempo++
+    else if (cat === 'ALERTAS') cntAlertas++
+    else cntOtros++
+  })
 
-  if (countEl) {
-    countEl.textContent = jornadasAMostrar.length
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id)
+    if (el) el.textContent = v
+  }
+  setTxt('seg-cnt-todos', jornadasBase.length)
+  setTxt('seg-cnt-atiempo', cntATiempo)
+  setTxt('seg-cnt-alertas', cntAlertas)
+  setTxt('seg-cnt-otros', cntOtros)
+
+  const activeTab = drawerTab || 'TODOS'
+  document
+    .querySelectorAll('#cal-drawer-segmented .cal-seg-btn')
+    .forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-tab') === activeTab)
+    })
+
+  // Aplicar filtro de pestaña segmentada
+  let jornadasAMostrar =
+    activeTab === 'TODOS'
+      ? jornadasBase
+      : jornadasBase.filter(
+          ({ practicante: p, dia: d }) =>
+            clasificarTabDrawerJornada(p, d) === activeTab,
+        )
+
+  // Encabezado limpio del Drawer
+  if (eyebrowEl) {
+    eyebrowEl.textContent =
+      modoVista === 'dia' ? 'Detalle del día' : 'Registros del período'
+  }
+  if (titleEl) {
+    titleEl.textContent =
+      modoVista === 'dia' && selectedDateStr
+        ? formatearFechaLargaCalendario(selectedDateStr)
+        : periodo.etiqueta
+  }
+  if (subtitleEl) {
+    const partes = [
+      `${jornadasAMostrar.length} ${jornadasAMostrar.length === 1 ? 'registro' : 'registros'}`,
+    ]
+    if (cntAlertas > 0) {
+      partes.push(`${cntAlertas} ${cntAlertas === 1 ? 'alerta' : 'alertas'}`)
+    }
+    if (cntOtros > 0) {
+      partes.push(`${cntOtros} permisos/en curso`)
+    }
+    subtitleEl.textContent = partes.join(' · ')
   }
 
   if (jornadasAMostrar.length === 0) {
     container.innerHTML = `
-      <div class="side-empty-state">
-        <span class="side-empty-icon">📅</span>
-        <strong style="color: var(--slate-700); font-size: 0.92rem;">Sin asistencias en esta vista</strong>
-        <p style="font-size: 0.78rem;">
+      <div class="cal-drawer-empty">
+        <strong>Sin registros para mostrar</strong>
+        <p>
           ${
             sideFilterSearch
-              ? 'No hay coincidencias con el término buscado.'
-              : 'No se registraron jornadas para los filtros aplicados en este periodo.'
+              ? 'No se encontraron coincidencias con tu búsqueda.'
+              : 'No existen asistencias en esta categoría para el período seleccionado.'
           }
         </p>
       </div>
@@ -5506,7 +6454,7 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
   const sortCriterio = sideSortBy || 'FECHA_DESC'
   const groupCriterio = sideGroupBy || 'DIA'
 
-  // Si está en vista sin agrupar o viendo un solo día agrupado por día, renderizar lista ordenada plana
+  // En vista sin agrupar o al inspeccionar un único día agrupado por día, renderizar tarjetas limpias directas
   if (
     groupCriterio === 'NINGUNO' ||
     (modoVista === 'dia' && groupCriterio === 'DIA')
@@ -5523,17 +6471,17 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
     return
   }
 
-  // Agrupación dinámica
+  // Agrupación en Acordeones (COLAPSADOS por defecto)
   const mapaGrupos = new Map()
   const etiquetasEstado = {
-    FALTA: { label: 'Faltas / Inasistencias', prio: 0, badge: 'rojo' },
-    TARDE: { label: 'Tardanzas', prio: 1, badge: 'rojo' },
-    EN_CURSO: { label: 'Jornadas En Curso', prio: 2, badge: 'azul' },
-    TOLERANCIA: { label: 'Con Tolerancia', prio: 3, badge: 'naranja' },
-    PERMISO: { label: 'Permisos / Descansos', prio: 4, badge: 'morado' },
-    FERIADO: { label: 'Feriados', prio: 5, badge: 'morado' },
-    A_TIEMPO: { label: 'A Tiempo', prio: 6, badge: 'verde' },
-    OTRO: { label: 'Otros', prio: 7, badge: 'gris' },
+    FALTA: { label: 'Faltas / Inasistencias', prio: 0 },
+    TARDE: { label: 'Tardanzas', prio: 1 },
+    EN_CURSO: { label: 'Jornadas en curso', prio: 2 },
+    TOLERANCIA: { label: 'Con tolerancia', prio: 3 },
+    PERMISO: { label: 'Permisos autorizados', prio: 4 },
+    FERIADO: { label: 'Feriados', prio: 5 },
+    A_TIEMPO: { label: 'A tiempo', prio: 6 },
+    OTRO: { label: 'Otros', prio: 7 },
   }
 
   jornadasAMostrar.forEach((item) => {
@@ -5541,7 +6489,6 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
     let key = ''
     let title = ''
     let metaOrden = ''
-    let extraMeta = ''
 
     if (groupCriterio === 'DIA') {
       key = `DIA::${d.fecha || 'sin-fecha'}`
@@ -5563,7 +6510,6 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
       key = `EST::${estKey}`
       title = cfg.label
       metaOrden = String(cfg.prio).padStart(2, '0')
-      extraMeta = cfg.badge
     }
 
     if (!mapaGrupos.has(key)) {
@@ -5571,13 +6517,15 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
         key,
         title,
         metaOrden,
-        extraMeta,
         items: [],
         minutosTotal: 0,
+        alertasCount: 0,
       })
     }
     const g = mapaGrupos.get(key)
     g.items.push(item)
+    const estF = determinarEstadoFiltro(d, p)
+    if (estF === 'TARDE' || estF === 'FALTA') g.alertasCount++
     if (
       d.estado === 'COMPLETADO' ||
       d.estado === 'PERMISO_COMPUTADO' ||
@@ -5588,8 +6536,6 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
   })
 
   const grupos = Array.from(mapaGrupos.values())
-
-  // Ordenar los grupos mismos de manera natural según el tipo de agrupación y el sort elegido
   grupos.sort((a, b) => {
     if (groupCriterio === 'DIA') {
       return sortCriterio === 'FECHA_ASC'
@@ -5597,9 +6543,6 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
         : b.metaOrden.localeCompare(a.metaOrden)
     }
     if (groupCriterio === 'PRACTICANTE') {
-      if (sortCriterio === 'NOMBRE_DESC') {
-        return b.title.localeCompare(a.title, 'es', { sensitivity: 'base' })
-      }
       if (sortCriterio === 'HORAS_ASC') {
         return (
           a.minutosTotal - b.minutosTotal ||
@@ -5619,8 +6562,8 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
 
   container.innerHTML = grupos
     .map((grupo) => {
-      const estaColapsado = !!(
-        sideCollapsedGroups && sideCollapsedGroups[grupo.key]
+      const estaExpandido = !!(
+        drawerExpandedGroups && drawerExpandedGroups[grupo.key]
       )
       const itemsOrdenados = ordenarListaJornadasCostado(
         grupo.items,
@@ -5628,32 +6571,25 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
       )
       const keyEsc = escaparAttrJS(grupo.key)
 
-      let subResumenHtml = ''
-      if (groupCriterio === 'PRACTICANTE') {
-        subResumenHtml = `<span class="side-group-hours">${formatearMinutos(grupo.minutosTotal)}</span>`
-      } else if (groupCriterio === 'ESTADO' && grupo.extraMeta) {
-        subResumenHtml = `<span class="side-group-dot dot-${grupo.extraMeta}"></span>`
-      }
-
       return `
-        <div class="side-group-block ${estaColapsado ? 'collapsed' : ''}">
+        <div class="cal-acc-block ${estaExpandido ? 'is-expanded' : ''}">
           <button
             type="button"
-            class="side-group-header"
+            class="cal-acc-header"
             onclick="toggleGrupoCostadoCalendario('${keyEsc}')"
-            aria-expanded="${!estaColapsado}"
+            aria-expanded="${estaExpandido}"
           >
-            <div class="side-group-header-left">
-              <span class="side-group-chevron">${estaColapsado ? '▸' : '▾'}</span>
-              ${groupCriterio === 'ESTADO' ? subResumenHtml : ''}
-              <span class="side-group-title">${grupo.title}</span>
+            <div class="cal-acc-left">
+              <span class="cal-acc-chevron">▸</span>
+              <span class="cal-acc-title">${grupo.title}</span>
             </div>
-            <div class="side-group-header-right">
-              ${groupCriterio === 'PRACTICANTE' ? subResumenHtml : ''}
-              <span class="side-group-count">${grupo.items.length}</span>
+            <div class="cal-acc-right">
+              ${grupo.alertasCount > 0 ? `<span class="cal-acc-alert-pill">${grupo.alertasCount} ${grupo.alertasCount === 1 ? 'alerta' : 'alertas'}</span>` : ''}
+              ${groupCriterio === 'PRACTICANTE' ? `<span class="cal-acc-hours-pill">${formatearMinutos(grupo.minutosTotal)}</span>` : ''}
+              <span class="cal-acc-count">${grupo.items.length}</span>
             </div>
           </button>
-          <div class="side-group-body ${estaColapsado ? 'hidden' : ''}">
+          <div class="cal-acc-body ${estaExpandido ? '' : 'hidden'}">
             ${itemsOrdenados
               .map(({ practicante: p, dia: d }) =>
                 renderizarTarjetaJornadaCostado(p, d),
@@ -5769,6 +6705,19 @@ function cumpleFiltrosBasePracticanteCalendario(p) {
   return true
 }
 
+function toggleSubtablaResumenPracticante(claveP) {
+  const claveNorm = String(claveP || '')
+    .trim()
+    .toLowerCase()
+  if (!claveNorm) return
+  if (!appState.calendar.expandedSummaryRows) {
+    appState.calendar.expandedSummaryRows = {}
+  }
+  appState.calendar.expandedSummaryRows[claveNorm] =
+    !appState.calendar.expandedSummaryRows[claveNorm]
+  renderizarPanelCalendario()
+}
+
 function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
   const tbody = document.getElementById('tabla-calendario-resumen-body')
   const tfoot = document.getElementById('tabla-calendario-resumen-foot')
@@ -5788,7 +6737,7 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
     pillDias.textContent = `${diasHabiles} ${diasHabiles === 1 ? 'día hábil transcurrido' : 'días hábiles transcurridos'}`
   }
 
-  // 1. Construir catálogo único de practicantes que cumplen filtros de Supervisor, Sede y Texto
+  // 1. Construir catálogo único de practicantes que cumplen filtros base
   const statsMap = new Map()
   const registrarPracticanteBase = (p) => {
     if (!p || !cumpleFiltrosBasePracticanteCalendario(p)) return null
@@ -5818,15 +6767,15 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
         metaMinutos: 0,
         balanceMinutos: 0,
         estadosEncontrados: new Set(),
+        jornadas: [],
       })
     }
     return statsMap.get(clave)
   }
 
-  // Incluir todos los practicantes activos conocidos (aunque tengan 0 registros en el periodo)
   ;(appState.practicantes || []).forEach((p) => registrarPracticanteBase(p))
 
-  // 2. Acumular métricas por cada jornada real del periodo
+  // 2. Acumular métricas y jornadas diarias por practicante
   Object.keys(mapaJornadasPeriodo || {}).forEach((fecha) => {
     const lista = mapaJornadasPeriodo[fecha] || []
     lista.forEach(({ practicante: p, dia: d }) => {
@@ -5837,12 +6786,16 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
       stat.estadosEncontrados.add(estFiltro)
 
       const estadoRaw = String(d.estado || '').toUpperCase()
+      let minutosComputadosDia = 0
+
       if (estadoRaw === 'FERIADO') {
         stat.feriados++
-        stat.subtotalMinutos += Number(d.minutos || 0)
+        minutosComputadosDia = Number(d.minutos || 0)
+        stat.subtotalMinutos += minutosComputadosDia
       } else if (estadoRaw === 'PERMISO_COMPUTADO') {
         stat.permisos++
-        stat.subtotalMinutos += Number(d.minutos || 0)
+        minutosComputadosDia = Number(d.minutos || 0)
+        stat.subtotalMinutos += minutosComputadosDia
       } else if (estadoRaw === 'FALTA') {
         stat.faltas++
       } else if (estadoRaw === 'EN_CURSO') {
@@ -5869,13 +6822,20 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
           stat.aTiempo++
         }
         if (estadoRaw === 'COMPLETADO') {
-          stat.subtotalMinutos += Number(d.minutos || 0)
+          minutosComputadosDia = Number(d.minutos || 0)
+          stat.subtotalMinutos += minutosComputadosDia
         }
       }
+
+      stat.jornadas.push({
+        practicante: p,
+        dia: d,
+        minutosComputados: minutosComputadosDia,
+      })
     })
   })
 
-  // 3. Calcular Meta (días hábiles Lun-Vie transcurridos × meta diaria) y Balance
+  // 3. Calcular Meta y Balance
   const filtroEst = (appState.calendar.filtroEstado || 'TODOS')
     .trim()
     .toUpperCase()
@@ -5883,10 +6843,12 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
   let filas = Array.from(statsMap.values()).map((s) => {
     s.metaMinutos = diasHabiles * s.metaDiariaMinutos
     s.balanceMinutos = s.subtotalMinutos - s.metaMinutos
+    s.jornadas.sort((a, b) =>
+      String(b.dia.fecha || '').localeCompare(String(a.dia.fecha || '')),
+    )
     return s
   })
 
-  // Si hay un filtro de Estado activo (ej. Tardanzas o Faltas), mostrar los practicantes que coinciden con ese estado
   if (filtroEst !== 'TODOS') {
     filas = filas.filter((s) => s.estadosEncontrados.has(filtroEst))
   }
@@ -5925,7 +6887,7 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
     return cmp * sortDir
   })
 
-  // Actualizar indicadores visuales de orden en los encabezados
+  // Actualizar indicadores visuales de orden
   const ths = document.querySelectorAll(
     '.cal-summary-table thead th.sortable-th',
   )
@@ -5944,7 +6906,7 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
   if (filas.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="9" style="text-align: center; padding: 32px; color: var(--slate-400);">
+        <td colspan="11" style="text-align: center; padding: 36px; color: #94a3b8;">
           No hay practicantes que coincidan con el rango y filtros seleccionados.
         </td>
       </tr>
@@ -5954,6 +6916,7 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
   }
 
   const drilldownId = appState.calendar.drilldownPracticanteId
+  const expandedMap = appState.calendar.expandedSummaryRows || {}
 
   let totATiempo = 0
   let totTol = 0
@@ -5962,6 +6925,7 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
   let totPermisos = 0
   let totSubtotal = 0
   let totMeta = 0
+  let totCalifican100 = 0
 
   tbody.innerHTML = filas
     .map((s) => {
@@ -5973,8 +6937,19 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
       totSubtotal += s.subtotalMinutos
       totMeta += s.metaMinutos
 
+      const califica100 = s.metaMinutos > 0 && s.balanceMinutos >= 0
+      if (califica100) totCalifican100++
+
+      const descuentoHtml =
+        s.metaMinutos <= 0
+          ? `<span class="desc-verdict-pill verdict-neutral">Sin meta</span>`
+          : califica100
+            ? `<span class="desc-verdict-pill verdict-ok">100% · Cumplió</span>`
+            : `<span class="desc-verdict-pill verdict-fail">No cumplió</span><span class="desc-verdict-sub">Debe ${formatearMinutos(Math.abs(s.balanceMinutos))}</span>`
+
       const esSeleccionado = drilldownId && drilldownId === s.clave
       const estaAtenuado = drilldownId && !esSeleccionado
+      const estaExpandido = !!expandedMap[s.clave]
 
       let saldoHtml = `<span class="cell-balance-zero">Al día</span>`
       if (s.balanceMinutos > 0) {
@@ -5983,34 +6958,128 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
         saldoHtml = `<span class="cell-balance-neg">${formatearMinutos(s.balanceMinutos)}</span>`
       }
 
+      const pctCumpl =
+        s.metaMinutos > 0
+          ? Math.min(100, Math.round((s.subtotalMinutos / s.metaMinutos) * 100))
+          : s.subtotalMinutos > 0
+            ? 100
+            : 0
+      const pctReal =
+        s.metaMinutos > 0
+          ? Math.round((s.subtotalMinutos / s.metaMinutos) * 100)
+          : 0
+      const fillClass =
+        pctReal >= 100 ? 'fill-teal' : pctReal >= 80 ? 'fill-blue' : 'fill-rose'
+
       const tolTitle =
         s.tolerancia > 0
-          ? `${s.aTiempoPuro} temprano + ${s.tolerancia} en tolerancia (5 min)`
-          : `${s.aTiempoPuro} llegadas temprano`
+          ? `${s.aTiempoPuro} exactas + ${s.tolerancia} en tolerancia (5 min)`
+          : `${s.aTiempoPuro} llegadas puntuales`
 
       const feriadoSub =
         s.feriados > 0
-          ? `<span class="cal-sum-sub-tag" title="${s.feriados} feriado(s) computado(s)">+${s.feriados} fer.</span>`
+          ? `<span class="cal-sum-sub-tag" style="color: #6d28d9;" title="${s.feriados} feriado(s) computado(s)">+${s.feriados} fer.</span>`
           : ''
 
       const claveEsc = escaparAttrJS(s.clave)
       const nombreEsc = escaparAttrJS(s.nombre)
 
+      let subRowHtml = ''
+      if (estaExpandido) {
+        const subFilasHtml =
+          s.jornadas.length === 0
+            ? `<tr><td colspan="6" style="text-align: center; color: #94a3b8; padding: 14px;">Sin jornadas registradas en este período.</td></tr>`
+            : s.jornadas
+                .map(({ practicante: p, dia: d, minutosComputados }) => {
+                  const idEsc = escaparAttrJS(p.idPracticante || p.usuario)
+                  const fEsc = escaparAttrJS(d.fecha)
+                  const hEnt = d.horaEntradaReal
+                    ? formatearHoraSinSegundos(d.horaEntradaReal)
+                    : '--'
+                  const hSal = d.horaSalidaReal
+                    ? formatearHoraSinSegundos(d.horaSalidaReal)
+                    : '--'
+                  const estPill = obtenerEstadoPillMinimalista(p, d)
+                  const hrsTxt =
+                    d.estado === 'EN_CURSO'
+                      ? `<span style="color:#2563eb;font-weight:600;">${formatearMinutos(d.minutos || 0)} (en curso)</span>`
+                      : `<strong>${formatearMinutos(minutosComputados)}</strong>`
+
+                  return `
+                    <tr>
+                      <td style="font-weight: 600; color: #0f172a;">${formatearNombreDiaFecha(d.fecha)}</td>
+                      <td style="color: #64748b;">${formatearHoraSinSegundos(p.horaEntradaOficial)} – ${formatearHoraSinSegundos(p.horaSalidaOficial)}</td>
+                      <td>${hEnt} → ${hSal}</td>
+                      <td>${estPill}</td>
+                      <td>${hrsTxt}</td>
+                      <td style="text-align: right;">
+                        <button
+                          type="button"
+                          class="cal-subtable-edit-btn"
+                          onclick="abrirModalDetalleJornada('${idEsc}', '${fEsc}')"
+                        >
+                          Ver / Editar ›
+                        </button>
+                      </td>
+                    </tr>
+                  `
+                })
+                .join('')
+
+        subRowHtml = `
+          <tr class="cal-subrow">
+            <td colspan="11">
+              <div class="cal-subtable-box">
+                <div class="cal-subtable-head">
+                  <span>Desglose diario de ${s.nombre} (${s.jornadas.length} ${s.jornadas.length === 1 ? 'registro' : 'registros'})</span>
+                  <span class="sub-sum-note">Total computado: ${formatearMinutos(s.subtotalMinutos)}</span>
+                </div>
+                <table class="cal-subtable">
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Horario oficial</th>
+                      <th>Entrada → Salida</th>
+                      <th>Estado</th>
+                      <th>Horas computadas</th>
+                      <th style="text-align: right;">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody>${subFilasHtml}</tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+        `
+      }
+
       return `
         <tr
           class="cal-summary-row ${esSeleccionado ? 'row-drilldown-active' : ''} ${estaAtenuado ? 'row-drilldown-dimmed' : ''}"
-          onclick="toggleDrilldownPracticanteCalendario('${claveEsc}', '${nombreEsc}')"
-          title="${esSeleccionado ? 'Clic para volver a ver todos los practicantes' : `Clic para filtrar el calendario solo para ${s.nombre}`}"
         >
           <td>
+            <button
+              type="button"
+              class="cal-expand-btn ${estaExpandido ? 'expanded' : ''}"
+              onclick="toggleSubtablaResumenPracticante('${claveEsc}')"
+              aria-expanded="${estaExpandido}"
+              title="${estaExpandido ? 'Ocultar desglose diario' : 'Desplegar desglose diario'}"
+            >
+              ▸
+            </button>
+          </td>
+          <td>
             <div class="cal-sum-prac-name">
-              <strong>${s.nombre}</strong>
+              <strong
+                style="cursor: pointer; color: #0f172a;"
+                onclick="toggleSubtablaResumenPracticante('${claveEsc}')"
+              >${s.nombre}</strong>
               ${esSeleccionado ? '<span class="cal-sum-focus-tag">Enfocado</span>' : ''}
             </div>
             <div class="cal-sum-prac-sub">${s.oficina}</div>
           </td>
           <td>
-            <span class="card-supervisor-badge" style="font-size: 0.74rem;">${s.supervisor}</span>
+            ${renderizarPillPastel(s.supervisor, `Supervisor: ${s.supervisor}`)}
           </td>
           <td class="text-center" title="${tolTitle}">
             <span class="cal-count-pill ${s.aTiempo > 0 ? 'pill-count-verde' : 'pill-count-cero'}">${s.aTiempo}</span>
@@ -6026,16 +7095,33 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
             <span class="cal-count-pill ${s.permisos > 0 ? 'pill-count-morado' : 'pill-count-cero'}">${s.permisos}</span>
             ${feriadoSub}
           </td>
-          <td class="text-center">
-            <strong>${formatearMinutos(s.subtotalMinutos)}</strong>
-          </td>
-          <td class="text-center" style="color: var(--slate-500);">
-            ${formatearMinutos(s.metaMinutos)}
+          <td class="cal-progress-cell">
+            <div class="cal-progress-top">
+              <strong>${formatearMinutos(s.subtotalMinutos)}</strong>
+              <span class="cal-progress-meta">/ ${formatearMinutos(s.metaMinutos)}</span>
+            </div>
+            <div class="cal-progress-track">
+              <div class="cal-progress-fill ${fillClass}" style="width: ${pctCumpl}%;"></div>
+            </div>
           </td>
           <td class="text-center">
             ${saldoHtml}
           </td>
+          <td class="text-center">
+            ${descuentoHtml}
+          </td>
+          <td class="text-right">
+            <button
+              type="button"
+              class="cal-focus-row-btn ${esSeleccionado ? 'active' : ''}"
+              onclick="toggleDrilldownPracticanteCalendario('${claveEsc}', '${nombreEsc}')"
+              title="${esSeleccionado ? 'Quitar enfoque del calendario' : `Ver solo los días de ${s.nombre} en el calendario`}"
+            >
+              ${esSeleccionado ? '✕ Quitar' : 'Enfocar'}
+            </button>
+          </td>
         </tr>
+        ${subRowHtml}
       `
     })
     .join('')
@@ -6048,17 +7134,32 @@ function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
     } else if (totBalance < 0) {
       totBalanceHtml = `<span class="cell-balance-neg">${formatearMinutos(totBalance)}</span>`
     }
+    const totPct =
+      totMeta > 0 ? Math.min(100, Math.round((totSubtotal / totMeta) * 100)) : 0
 
     tfoot.innerHTML = `
       <tr class="cal-summary-total-row">
-        <td colspan="2"><strong>Total (${filas.length} ${filas.length === 1 ? 'practicante' : 'practicantes'})</strong></td>
+        <td colspan="3"><strong>Total (${filas.length} ${filas.length === 1 ? 'practicante' : 'practicantes'})</strong></td>
         <td class="text-center"><strong>${totATiempo}</strong>${totTol > 0 ? ` <span class="cal-count-hint">(${totTol} tol.)</span>` : ''}</td>
         <td class="text-center"><strong>${totTardanzas}</strong></td>
         <td class="text-center"><strong>${totFaltas}</strong></td>
         <td class="text-center"><strong>${totPermisos}</strong></td>
-        <td class="text-center"><strong>${formatearMinutos(totSubtotal)}</strong></td>
-        <td class="text-center"><strong>${formatearMinutos(totMeta)}</strong></td>
+        <td class="cal-progress-cell">
+          <div class="cal-progress-top">
+            <strong>${formatearMinutos(totSubtotal)}</strong>
+            <span class="cal-progress-meta">/ ${formatearMinutos(totMeta)} (${totPct}%)</span>
+          </div>
+          <div class="cal-progress-track">
+            <div class="cal-progress-fill fill-blue" style="width: ${totPct}%;"></div>
+          </div>
+        </td>
         <td class="text-center"><strong>${totBalanceHtml}</strong></td>
+        <td class="text-center">
+          <span class="desc-verdict-pill ${totCalifican100 === filas.length && filas.length > 0 ? 'verdict-ok' : 'verdict-neutral'}">
+            ${totCalifican100}/${filas.length} · 100%
+          </span>
+        </td>
+        <td></td>
       </tr>
     `
   }
@@ -6108,6 +7209,9 @@ function restablecerFiltrosCalendario() {
   appState.calendar.drilldownPracticanteNombre = ''
   appState.calendar.filtroSede = 'TODAS'
   appState.calendar.filtroEstado = 'TODOS'
+  appState.calendar.drawerTab = 'TODOS'
+  appState.calendar.drawerExpandedGroups = {}
+  appState.calendar.expandedSummaryRows = {}
   appState.filtroTextoPracticante = ''
   appState.filtroSupervisor = 'TODOS'
 
@@ -6122,6 +7226,10 @@ function restablecerFiltrosCalendario() {
 
   const btnLimpiar = document.getElementById('btn-limpiar-busqueda-p')
   if (btnLimpiar) btnLimpiar.style.display = 'none'
+
+  if (appState.calendar.drawerAbierto) {
+    cerrarDrawerCalendario()
+  }
 
   sincronizarChipsEstado('TODOS')
   renderizarPanelCalendario()
@@ -7011,6 +8119,119 @@ function abrirEdicionJornadaHoy(idPracticante) {
 }
 
 // ==========================================================
+// RECONCILIACIÓN AUTOMÁTICA ANTE CONFLICTOS DE CONCURRENCIA
+// ==========================================================
+function sincronizarDesgloseHoyDesdeEstado(idPracticante, practicanteObj) {
+  if (!practicanteObj) return
+  if (practicanteObj.entrada && practicanteObj.salida) {
+    const mins =
+      typeof practicanteObj.minutosHoy === 'number' &&
+      practicanteObj.minutosHoy > 0
+        ? practicanteObj.minutosHoy
+        : calcularMinutosEntreHoras(
+            practicanteObj.salida.hora,
+            practicanteObj.entrada.hora,
+          )
+    actualizarDesgloseSemanalEnMemoria(idPracticante, 'ENTRADA', {
+      hora: practicanteObj.entrada.hora,
+    })
+    actualizarDesgloseSemanalEnMemoria(idPracticante, 'SALIDA', {
+      hora: practicanteObj.salida.hora,
+      minutosSesion: mins,
+    })
+  } else if (practicanteObj.entrada) {
+    actualizarDesgloseSemanalEnMemoria(idPracticante, 'ENTRADA', {
+      hora: practicanteObj.entrada.hora,
+    })
+  } else if (practicanteObj.incidencia) {
+    actualizarDesgloseSemanalEnMemoria(idPracticante, 'INCIDENCIA', {
+      tipo: practicanteObj.incidencia.tipo,
+    })
+  } else {
+    actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_ENTRADA')
+  }
+}
+
+function reconciliarPracticanteDesdeConflicto(
+  idx,
+  idPracticante,
+  estadoActualHoy,
+  mensajeConflicto,
+) {
+  if (!estadoActualHoy) return
+  const p = appState.practicantes && appState.practicantes[idx]
+  if (p) {
+    p.entrada = estadoActualHoy.entrada || null
+    p.salida = estadoActualHoy.salida || null
+    p.incidencia = estadoActualHoy.incidencia || null
+    p.minutosHoy =
+      typeof estadoActualHoy.minutosHoy === 'number'
+        ? estadoActualHoy.minutosHoy
+        : 0
+    sincronizarDesgloseHoyDesdeEstado(idPracticante, p)
+  }
+
+  // Mantener consistencia también en cachés de la semana actual si existen referencias separadas
+  const coleccionesExtra = []
+  if (
+    Array.isArray(appState.practicantesReporteSemana) &&
+    appState.practicantesReporteSemana !== appState.practicantes
+  ) {
+    coleccionesExtra.push(appState.practicantesReporteSemana)
+  }
+  if (appState.cacheReporteSemanal && appState.semanasDisponibles) {
+    const semActual = appState.semanasDisponibles.find((s) => s.esActual)
+    const claveActual = semActual ? semActual.lunes : null
+    if (
+      claveActual &&
+      Array.isArray(appState.cacheReporteSemanal[claveActual])
+    ) {
+      const listaSem = appState.cacheReporteSemanal[claveActual]
+      if (
+        listaSem !== appState.practicantes &&
+        !coleccionesExtra.includes(listaSem)
+      ) {
+        coleccionesExtra.push(listaSem)
+      }
+    }
+  }
+  const claveMatch = String(idPracticante || '')
+    .trim()
+    .toLowerCase()
+  coleccionesExtra.forEach((lista) => {
+    const item = lista.find(
+      (it) =>
+        (it.idPracticante &&
+          String(it.idPracticante).trim().toLowerCase() === claveMatch) ||
+        String(it.usuario || '')
+          .trim()
+          .toLowerCase() === claveMatch ||
+        String(it.nombre || '')
+          .trim()
+          .toLowerCase() === claveMatch,
+    )
+    if (item) {
+      item.entrada = estadoActualHoy.entrada || null
+      item.salida = estadoActualHoy.salida || null
+      item.incidencia = estadoActualHoy.incidencia || null
+      item.minutosHoy =
+        typeof estadoActualHoy.minutosHoy === 'number'
+          ? estadoActualHoy.minutosHoy
+          : 0
+    }
+  })
+
+  renderizarTodo()
+  setSyncStatus('success', 'Pantalla actualizada')
+  mostrarToast(
+    mensajeConflicto ||
+      'Este practicante ya fue actualizado por otro usuario. Tu pantalla fue sincronizada.',
+    'warning',
+    7500,
+  )
+}
+
+// ==========================================================
 // EJECUTAR MARCACIÓN INLIVE (0ms DE ESPERA CON ROLLBACK)
 // ==========================================================
 async function ejecutarMarcacion(idPracticante, tipo, idx) {
@@ -7124,17 +8345,25 @@ async function ejecutarMarcacion(idPracticante, tipo, idx) {
 
     setSyncStatus('success', 'Guardado ✔')
   } catch (err) {
-    // ROLLBACK
+    // Si fue un conflicto de concurrencia con otro usuario, reconciliar sin error crítico
+    if (err && err._esConflicto && err._estadoActualHoy) {
+      appState.practicantes[idx] = estadoAnterior
+      reconciliarPracticanteDesdeConflicto(
+        idx,
+        idPracticante,
+        err._estadoActualHoy,
+        err.message,
+      )
+      return
+    }
+
+    // ROLLBACK (error de red o servidor)
     appState.practicantes[idx] = estadoAnterior
     guardarBorradorMarcacion(estadoAnterior, tipo, {
       observacion: observacionCruda,
       usarHoraOficial: usarHoraOficial,
     })
-    if (tipo === 'ENTRADA') {
-      actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_ENTRADA')
-    } else {
-      actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_SALIDA')
-    }
+    sincronizarDesgloseHoyDesdeEstado(idPracticante, estadoAnterior)
     renderizarTodo()
     setSyncStatus('error', 'Error al guardar')
     mostrarErrorPantallaCompleta({
@@ -7283,15 +8512,15 @@ async function confirmarAnulacion() {
         practicante.entrada.hora,
       )
     }
-    actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_SALIDA')
+    sincronizarDesgloseHoyDesdeEstado(idPracticante, practicante)
   } else if (tipoAnulacion === 'ENTRADA') {
     practicante.entrada = null
     practicante.salida = null
     practicante.minutosHoy = 0
-    actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_ENTRADA')
+    sincronizarDesgloseHoyDesdeEstado(idPracticante, practicante)
   } else if (tipoAnulacion === 'INCIDENCIA') {
     practicante.incidencia = null
-    actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_INCIDENCIA')
+    sincronizarDesgloseHoyDesdeEstado(idPracticante, practicante)
   }
 
   renderizarTodo()
@@ -7311,7 +8540,7 @@ async function confirmarAnulacion() {
         : supervisorId
 
   try {
-    await llamarAppsScript(
+    const resAnul = await llamarAppsScript(
       {
         accion: 'anular',
         idRegistro: idRegistro,
@@ -7322,19 +8551,30 @@ async function confirmarAnulacion() {
       false,
     )
 
-    setSyncStatus('success', 'Marcación anulada ✔')
-  } catch (err) {
-    appState.practicantes[idx] = estadoAnterior
-    if (tipoAnulacion === 'SALIDA') {
-      actualizarDesgloseSemanalEnMemoria(idPracticante, 'SALIDA', {
-        hora: estadoAnterior.salida ? estadoAnterior.salida.hora : '',
-        minutosSesion: estadoAnterior.minutosHoy || 0,
-      })
-    } else if (tipoAnulacion === 'ENTRADA') {
-      actualizarDesgloseSemanalEnMemoria(idPracticante, 'ENTRADA', {
-        hora: estadoAnterior.entrada ? estadoAnterior.entrada.hora : '',
-      })
+    if (resAnul && resAnul.yaAnulado) {
+      setSyncStatus('success', 'Pantalla actualizada')
+      mostrarToast(
+        'Este registro ya había sido anulado previamente por otro usuario. Tu pantalla está al día.',
+        'info',
+        5000,
+      )
+    } else {
+      setSyncStatus('success', 'Marcación anulada ✔')
     }
+  } catch (err) {
+    if (err && err._esConflicto && err._estadoActualHoy) {
+      appState.practicantes[idx] = estadoAnterior
+      reconciliarPracticanteDesdeConflicto(
+        idx,
+        idPracticante,
+        err._estadoActualHoy,
+        err.message,
+      )
+      return
+    }
+
+    appState.practicantes[idx] = estadoAnterior
+    sincronizarDesgloseHoyDesdeEstado(idPracticante, estadoAnterior)
     renderizarTodo()
     setSyncStatus('error', 'Error al anular')
     mostrarErrorPantallaCompleta({
@@ -7479,8 +8719,19 @@ async function confirmarIncidencia() {
 
     setSyncStatus('success', 'Incidencia guardada ✔')
   } catch (err) {
+    if (err && err._esConflicto && err._estadoActualHoy) {
+      appState.practicantes[idx] = estadoAnterior
+      reconciliarPracticanteDesdeConflicto(
+        idx,
+        idPracticante,
+        err._estadoActualHoy,
+        err.message,
+      )
+      return
+    }
+
     appState.practicantes[idx] = estadoAnterior
-    actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_INCIDENCIA')
+    sincronizarDesgloseHoyDesdeEstado(idPracticante, estadoAnterior)
     renderizarTodo()
     setSyncStatus('error', 'Error al registrar')
     mostrarErrorPantallaCompleta({
@@ -7515,8 +8766,9 @@ function ocultarLoading() {
   document.getElementById('loading-overlay').classList.add('hidden')
 }
 
-function mostrarToast(mensaje, tipo = 'info') {
+function mostrarToast(mensaje, tipo = 'info', duracionMs = 4000) {
   const container = document.getElementById('toast-container')
+  if (!container) return
   const toast = document.createElement('div')
   toast.className = `toast ${tipo}`
   toast.textContent = mensaje
@@ -7527,7 +8779,7 @@ function mostrarToast(mensaje, tipo = 'info') {
     toast.style.transform = 'translateX(100%)'
     toast.style.transition = 'all 0.3s ease'
     setTimeout(() => toast.remove(), 300)
-  }, 4000)
+  }, duracionMs)
 }
 
 // ==========================================================
@@ -8042,7 +9294,7 @@ function renderizarPanelUsuarios() {
               <td><strong>${escaparHTMLUsuarios(u.nombre)}</strong></td>
               <td>${escaparHTMLUsuarios(u.usuario)}</td>
               <td class="text-center">
-                <span class="usuarios-rol-pill ${claseRol}">${escaparHTMLUsuarios(u.rol)}</span>
+                ${renderizarPillPastel(escaparHTMLUsuarios(u.rol || 'Supervisor'))}
               </td>
               ${ofiTd}
               <td class="text-center"><strong>${u.practicantesActivos || 0}</strong></td>
@@ -8082,7 +9334,7 @@ function renderizarPanelUsuarios() {
             <tr class="${esActivo ? '' : 'usuarios-row-inactivo'}">
               <td><span class="usuarios-id-code">${escaparHTMLUsuarios(p.idPracticante || '--')}</span></td>
               <td><strong>${escaparHTMLUsuarios(p.nombre || p.usuario)}</strong></td>
-              <td><span class="card-supervisor-badge" style="font-size:0.75rem;">${escaparHTMLUsuarios(p.supervisorNombre || 'Sin asignar')}</span></td>
+              <td>${renderizarPillPastel(escaparHTMLUsuarios(p.supervisorNombre || 'Sin asignar'))}</td>
               <td class="text-center" style="color:var(--slate-600); font-weight:600;">${escaparHTMLUsuarios(horario)}</td>
               <td class="text-center"><strong>${formatearMinutos(metaMin)}</strong></td>
               ${ofiTd}
@@ -8693,4 +9945,1003 @@ async function alternarEstadoPracticanteGestion(idPracticante) {
       nota: 'El estado no fue modificado en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
     })
   }
+}
+
+// ==========================================================
+// REPORTE DE CUMPLIMIENTO Y CÁLCULO DE DESCUENTO (CALENDARIO)
+// ==========================================================
+
+function listarDiasHabilesEvaluados(inicioISO, finISO, excluirHoy = false) {
+  if (!inicioISO || !finISO) return []
+  const hoyISO = obtenerFechaHoyISO()
+  let limiteFin = finISO < hoyISO ? finISO : hoyISO
+
+  if (excluirHoy && limiteFin === hoyISO) {
+    const dtAyer = parsearFechaISOLocal(hoyISO)
+    if (dtAyer) {
+      dtAyer.setDate(dtAyer.getDate() - 1)
+      limiteFin = formatearFechaLocalISO(dtAyer)
+    }
+  }
+
+  if (inicioISO > limiteFin) return []
+
+  const dIni = parsearFechaISOLocal(inicioISO)
+  const dFin = parsearFechaISOLocal(limiteFin)
+  if (!dIni || !dFin) return []
+
+  const fechas = []
+  const cursor = new Date(dIni)
+  while (cursor <= dFin) {
+    const dow = cursor.getDay()
+    if (dow >= 1 && dow <= 5) {
+      fechas.push(formatearFechaLocalISO(cursor))
+    }
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return fechas
+}
+
+async function abrirModalReporteDescuentos() {
+  const modal = document.getElementById('modal-reporte-descuentos')
+  if (!modal) return
+
+  const periodo = obtenerPeriodoActivoCalendario()
+  await verificarYCargarHistoricoParaRango(periodo.inicio, periodo.fin)
+
+  appState.reporteDescuentos.abierto = true
+  appState.reporteDescuentos.filasExpandidas = {}
+  document.body.style.overflow = 'hidden'
+  modal.classList.remove('hidden')
+  modal.setAttribute('aria-hidden', 'false')
+
+  renderizarModalReporteDescuentos()
+}
+
+function cerrarModalReporteDescuentos() {
+  const modal = document.getElementById('modal-reporte-descuentos')
+  appState.reporteDescuentos.abierto = false
+  if (modal) {
+    modal.classList.add('hidden')
+    modal.setAttribute('aria-hidden', 'true')
+  }
+  if (!appState.calendar?.drawerAbierto) {
+    document.body.style.overflow = ''
+  }
+}
+
+async function aplicarRangoFechasDesdeDescuentos() {
+  const inpIni = document.getElementById('desc-fecha-inicio')
+  const inpFin = document.getElementById('desc-fecha-fin')
+  if (!inpIni || !inpFin) return
+
+  const calIni = document.getElementById('filtro-cal-fecha-inicio')
+  const calFin = document.getElementById('filtro-cal-fecha-fin')
+  if (calIni) calIni.value = inpIni.value
+  if (calFin) calFin.value = inpFin.value
+
+  // Al cambiar de rango, limpiar ajustes manuales de días para evitar desfasajes
+  appState.reporteDescuentos.diasPersonalizados = {}
+  await aplicarRangoFechasCalendario()
+}
+
+async function aplicarPresetDesdeDescuentos(preset) {
+  appState.reporteDescuentos.diasPersonalizados = {}
+  await aplicarPresetRangoCalendario(preset)
+}
+
+function cambiarFiltroVeredictoDescuentos(filtro) {
+  appState.reporteDescuentos.filtroVeredicto = filtro || 'TODOS'
+  renderizarModalReporteDescuentos()
+}
+
+function filtrarTextoDescuentos(texto) {
+  appState.reporteDescuentos.filtroTexto = (texto || '').trim().toLowerCase()
+  renderizarModalReporteDescuentos()
+}
+
+function toggleExcluirHoyDescuentos(checked) {
+  appState.reporteDescuentos.excluirHoy = !!checked
+  renderizarModalReporteDescuentos()
+}
+
+function cambiarToleranciaDescuentos(valor) {
+  appState.reporteDescuentos.toleranciaMinutos = Math.max(
+    0,
+    parseInt(valor, 10) || 0,
+  )
+  renderizarModalReporteDescuentos()
+}
+
+function actualizarDiasPersonalizadosDescuento(claveP, valorStr) {
+  const clave = String(claveP || '')
+    .trim()
+    .toLowerCase()
+  if (!clave) return
+
+  const parsed = parseInt(valorStr, 10)
+  if (isNaN(parsed) || parsed < 0) {
+    delete appState.reporteDescuentos.diasPersonalizados[clave]
+  } else {
+    appState.reporteDescuentos.diasPersonalizados[clave] = Math.min(365, parsed)
+  }
+
+  const bodyEl = document.getElementById('desc-modal-body')
+  const prevScroll = bodyEl ? bodyEl.scrollTop : 0
+  renderizarModalReporteDescuentos()
+  if (bodyEl) bodyEl.scrollTop = prevScroll
+}
+
+function resetearDiasPersonalizadosDescuento(claveP) {
+  const clave = String(claveP || '')
+    .trim()
+    .toLowerCase()
+  if (!clave) return
+  delete appState.reporteDescuentos.diasPersonalizados[clave]
+
+  const bodyEl = document.getElementById('desc-modal-body')
+  const prevScroll = bodyEl ? bodyEl.scrollTop : 0
+  renderizarModalReporteDescuentos()
+  if (bodyEl) bodyEl.scrollTop = prevScroll
+}
+
+function toggleDetalleDiasDescuento(claveP) {
+  const clave = String(claveP || '')
+    .trim()
+    .toLowerCase()
+  if (!clave) return
+  const bodyEl = document.getElementById('desc-modal-body')
+  const prevScroll = bodyEl ? bodyEl.scrollTop : 0
+  appState.reporteDescuentos.filasExpandidas[clave] =
+    !appState.reporteDescuentos.filasExpandidas[clave]
+  renderizarModalReporteDescuentos()
+  if (bodyEl) bodyEl.scrollTop = prevScroll
+}
+
+/**
+ * Fuente única de verdad para calcular cumplimiento y veredicto binario de descuentos
+ */
+function calcularFilasReporteDescuentos() {
+  const cfg = appState.reporteDescuentos
+  const periodo = obtenerPeriodoActivoCalendario()
+  const hoyISO = obtenerFechaHoyISO()
+  const rangoIncluyeHoy = hoyISO >= periodo.inicio && hoyISO <= periodo.fin
+  const excluirHoyEfectivo = !!(rangoIncluyeHoy && cfg.excluirHoy)
+
+  const fechasHabiles = listarDiasHabilesEvaluados(
+    periodo.inicio,
+    periodo.fin,
+    excluirHoyEfectivo,
+  )
+  const diasHabilesBase = fechasHabiles.length
+  const fechaFinCalculo =
+    fechasHabiles.length > 0
+      ? fechasHabiles[fechasHabiles.length - 1]
+      : periodo.fin
+
+  const mapaJornadas = recopilarJornadasPorRango(
+    periodo.inicio,
+    excluirHoyEfectivo && rangoIncluyeHoy ? fechaFinCalculo : periodo.fin,
+  )
+
+  // Detectar si hay jornadas en curso hoy dentro del rango original
+  let jornadasEnCursoHoy = 0
+  if (rangoIncluyeHoy) {
+    const mapaHoy = recopilarJornadasPorRango(hoyISO, hoyISO)
+    ;(mapaHoy[hoyISO] || []).forEach(({ practicante: p, dia: d }) => {
+      if (
+        cumpleFiltrosBasePracticanteCalendario(p) &&
+        String(d.estado || '').toUpperCase() === 'EN_CURSO'
+      ) {
+        jornadasEnCursoHoy++
+      }
+    })
+  }
+
+  const statsMap = new Map()
+  const registrarBase = (p) => {
+    if (!p || !cumpleFiltrosBasePracticanteCalendario(p)) return null
+    const clave = obtenerClavePracticante(p)
+    if (!clave) return null
+    if (!statsMap.has(clave)) {
+      statsMap.set(clave, {
+        clave,
+        idPracticante: p.idPracticante || p.usuario || clave,
+        nombre: p.nombre || p.usuario || clave,
+        supervisor:
+          p.supervisorNombre ||
+          p.supervisorAsignado ||
+          p.supervisor ||
+          'General',
+        oficina: p.oficina || 'General',
+        horaEntradaOficial: p.horaEntradaOficial || '08:00',
+        horaSalidaOficial: p.horaSalidaOficial || '12:30',
+        metaDiariaMinutos: Number(p.metaDiariaMinutos) || 240,
+        practicanteObj: p,
+        asistencias: 0,
+        permisos: 0,
+        feriados: 0,
+        faltas: 0,
+        enCurso: 0,
+        tardanzas: 0,
+        subtotalMinutos: 0,
+        porFecha: {},
+      })
+    }
+    return statsMap.get(clave)
+  }
+
+  ;(appState.practicantes || []).forEach(registrarBase)
+
+  Object.keys(mapaJornadas).forEach((fecha) => {
+    if (excluirHoyEfectivo && fecha === hoyISO) return
+    ;(mapaJornadas[fecha] || []).forEach(({ practicante: p, dia: d }) => {
+      const st = registrarBase(p)
+      if (!st) return
+
+      const est = String(d.estado || '').toUpperCase()
+      let minComp = 0
+
+      if (est === 'FERIADO') {
+        st.feriados++
+        minComp = Number(d.minutos || 0)
+        st.subtotalMinutos += minComp
+      } else if (est === 'PERMISO_COMPUTADO') {
+        st.permisos++
+        minComp = Number(d.minutos || 0)
+        st.subtotalMinutos += minComp
+      } else if (est === 'FALTA') {
+        st.faltas++
+      } else if (est === 'EN_CURSO') {
+        st.enCurso++
+        const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
+        if (punt && punt.nivel === 'rojo') st.tardanzas++
+      } else if (est === 'COMPLETADO' || d.horaEntradaReal || d.entrada) {
+        st.asistencias++
+        const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
+        if (punt && punt.nivel === 'rojo') st.tardanzas++
+        if (est === 'COMPLETADO') {
+          minComp = Number(d.minutos || 0)
+          st.subtotalMinutos += minComp
+        }
+      }
+
+      st.porFecha[fecha] = {
+        practicante: p,
+        dia: d,
+        minutosComputados: minComp,
+      }
+    })
+  })
+
+  const tolerancia = Number(cfg.toleranciaMinutos) || 0
+
+  const filas = Array.from(statsMap.values()).map((st) => {
+    const tieneDiasCustom = Object.prototype.hasOwnProperty.call(
+      cfg.diasPersonalizados || {},
+      st.clave,
+    )
+    const diasEvaluados = tieneDiasCustom
+      ? Number(cfg.diasPersonalizados[st.clave])
+      : diasHabilesBase
+
+    const metaMinutos = diasEvaluados * st.metaDiariaMinutos
+    const balanceMinutos = st.subtotalMinutos - metaMinutos
+    const pctCumplimiento =
+      metaMinutos > 0
+        ? Math.round((st.subtotalMinutos / metaMinutos) * 100)
+        : st.subtotalMinutos > 0
+          ? 100
+          : 0
+
+    // Contar días hábiles evaluados que no tienen registro real (si no hay ajuste custom)
+    const detalleDias = fechasHabiles
+      .slice()
+      .reverse()
+      .map((fechaISO) => {
+        const reg = st.porFecha[fechaISO]
+        if (reg) {
+          return {
+            fecha: fechaISO,
+            tieneRegistro: true,
+            practicante: reg.practicante,
+            dia: reg.dia,
+            minutosComputados: reg.minutosComputados,
+          }
+        }
+        return {
+          fecha: fechaISO,
+          tieneRegistro: false,
+          practicante: st.practicanteObj,
+          dia: null,
+          minutosComputados: 0,
+        }
+      })
+
+    const diasSinRegistro = detalleDias.filter((x) => !x.tieneRegistro).length
+
+    // Veredicto binario estricto (Opción A)
+    let estadoVeredicto = 'SIN_META' // 'CALIFICA' | 'NO_CUMPLE' | 'SIN_META'
+    if (metaMinutos > 0) {
+      estadoVeredicto = balanceMinutos >= -tolerancia ? 'CALIFICA' : 'NO_CUMPLE'
+    }
+
+    return {
+      ...st,
+      diasHabilesBase,
+      diasEvaluados,
+      tieneDiasCustom,
+      metaMinutos,
+      balanceMinutos,
+      pctCumplimiento,
+      diasSinRegistro,
+      detalleDias,
+      estadoVeredicto,
+      minutosAdeudados: balanceMinutos < 0 ? Math.abs(balanceMinutos) : 0,
+    }
+  })
+
+  // Ordenar: primero No Cumplieron (mayor deuda arriba), luego Califican A-Z
+  filas.sort((a, b) => {
+    const prio = (x) =>
+      x.estadoVeredicto === 'NO_CUMPLE'
+        ? 0
+        : x.estadoVeredicto === 'CALIFICA'
+          ? 1
+          : 2
+    const pDiff = prio(a) - prio(b)
+    if (pDiff !== 0) return pDiff
+    if (a.estadoVeredicto === 'NO_CUMPLE') {
+      return (
+        b.minutosAdeudados - a.minutosAdeudados ||
+        a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+      )
+    }
+    return a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+  })
+
+  return {
+    periodo,
+    fechasHabiles,
+    diasHabilesBase,
+    rangoIncluyeHoy,
+    excluirHoyEfectivo,
+    jornadasEnCursoHoy,
+    tolerancia,
+    filas,
+  }
+}
+
+function renderizarModalReporteDescuentos() {
+  const modal = document.getElementById('modal-reporte-descuentos')
+  if (!modal || modal.classList.contains('hidden')) return
+
+  const data = calcularFilasReporteDescuentos()
+  const cfg = appState.reporteDescuentos
+
+  // Sincronizar inputs de fecha y presets del encabezado
+  const inpIni = document.getElementById('desc-fecha-inicio')
+  const inpFin = document.getElementById('desc-fecha-fin')
+  if (inpIni && inpIni.value !== data.periodo.inicio) {
+    inpIni.value = data.periodo.inicio
+  }
+  if (inpFin && inpFin.value !== data.periodo.fin) {
+    inpFin.value = data.periodo.fin
+  }
+
+  document
+    .querySelectorAll('#desc-presets-group .desc-preset-btn')
+    .forEach((btn) => {
+      btn.classList.toggle(
+        'active',
+        btn.getAttribute('data-preset') === appState.calendar.presetActivo,
+      )
+    })
+
+  // Subtítulo claro
+  const elSub = document.getElementById('desc-modal-subtitle')
+  if (elSub) {
+    elSub.textContent = `${data.periodo.etiqueta} · ${data.diasHabilesBase} ${data.diasHabilesBase === 1 ? 'día hábil evaluado' : 'días hábiles evaluados'}${data.excluirHoyEfectivo ? ' (excluyendo hoy)' : ''}`
+  }
+
+  // Aviso y checkbox "Excluir hoy"
+  const warnBox = document.getElementById('desc-live-warning')
+  const warnMsg = document.getElementById('desc-live-warning-msg')
+  const chkBanner = document.getElementById('desc-chk-excluir-hoy-banner')
+  const chkBar = document.getElementById('desc-chk-excluir-hoy')
+  const wrapChkBar = document.getElementById('desc-excluir-hoy-wrap')
+
+  if (wrapChkBar) {
+    wrapChkBar.classList.toggle('hidden', !data.rangoIncluyeHoy)
+  }
+  if (chkBar) chkBar.checked = !!cfg.excluirHoy
+  if (chkBanner) chkBanner.checked = !!cfg.excluirHoy
+
+  if (warnBox && warnMsg) {
+    if (
+      data.rangoIncluyeHoy &&
+      data.jornadasEnCursoHoy > 0 &&
+      !cfg.excluirHoy
+    ) {
+      warnMsg.textContent = `Hay ${data.jornadasEnCursoHoy} ${data.jornadasEnCursoHoy === 1 ? 'practicante en oficina sin salida marcada' : 'practicantes en oficina sin salida marcada'}; sus horas de hoy aún no se suman al cierre.`
+      warnBox.classList.remove('hidden')
+    } else {
+      warnBox.classList.add('hidden')
+    }
+  }
+
+  // Tolerancia y nota del footer
+  const selTol = document.getElementById('desc-tolerancia-select')
+  if (selTol) selTol.value = String(data.tolerancia)
+  const elFootNote = document.getElementById('desc-footer-note')
+  if (elFootNote) {
+    elFootNote.textContent =
+      data.tolerancia === 0
+        ? 'Regla: Estricto (0 min) · Permisos autorizados y feriados computan horas.'
+        : `Regla: Margen de tolerancia de ${data.tolerancia} min sobre la meta total · Permisos y feriados computan horas.`
+  }
+
+  // KPIs globales del cierre (sobre todas las filas antes de filtrar por veredicto/texto)
+  const totalPracs = data.filas.length
+  const calificanList = data.filas.filter(
+    (f) => f.estadoVeredicto === 'CALIFICA',
+  )
+  const noCumplenList = data.filas.filter(
+    (f) => f.estadoVeredicto === 'NO_CUMPLE',
+  )
+  const deudaTotalMin = noCumplenList.reduce(
+    (acc, f) => acc + f.minutosAdeudados,
+    0,
+  )
+  const sumaHrs = data.filas.reduce((acc, f) => acc + f.subtotalMinutos, 0)
+  const sumaMeta = data.filas.reduce((acc, f) => acc + f.metaMinutos, 0)
+  const pctCalifican =
+    totalPracs > 0 ? Math.round((calificanList.length / totalPracs) * 100) : 0
+  const pctGlobal = sumaMeta > 0 ? Math.round((sumaHrs / sumaMeta) * 100) : 0
+
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id)
+    if (el) el.textContent = v
+  }
+  setTxt('desc-kpi-califican', `${calificanList.length} / ${totalPracs}`)
+  setTxt('desc-kpi-califican-pct', `${pctCalifican}%`)
+  setTxt('desc-kpi-nocumplen', noCumplenList.length)
+  setTxt(
+    'desc-kpi-deuda-total',
+    deudaTotalMin > 0
+      ? `${formatearMinutos(deudaTotalMin)} adeudadas`
+      : 'Sin horas adeudadas',
+  )
+  setTxt('desc-kpi-horas', formatearMinutos(sumaHrs))
+  setTxt('desc-kpi-pct-global', `${pctGlobal}%`)
+  setTxt('desc-kpi-meta-foot', `Meta global: ${formatearMinutos(sumaMeta)}`)
+  const elBar = document.getElementById('desc-kpi-bar')
+  if (elBar) {
+    elBar.style.width = `${Math.min(100, pctGlobal)}%`
+    elBar.className = `cal-progress-fill ${pctGlobal >= 100 ? 'fill-teal' : pctGlobal >= 80 ? 'fill-blue' : 'fill-rose'}`
+  }
+
+  // Contadores de pestañas segmentadas
+  setTxt('desc-cnt-todos', totalPracs)
+  setTxt('desc-cnt-califica', calificanList.length)
+  setTxt('desc-cnt-nocumple', noCumplenList.length)
+
+  document.querySelectorAll('#desc-filter-seg .desc-seg-btn').forEach((btn) => {
+    btn.classList.toggle(
+      'active',
+      btn.getAttribute('data-filter') === cfg.filtroVeredicto,
+    )
+  })
+
+  // Filtrar filas visibles en tabla
+  let visibles = data.filas
+  if (cfg.filtroVeredicto === 'CALIFICA') {
+    visibles = visibles.filter((f) => f.estadoVeredicto === 'CALIFICA')
+  } else if (cfg.filtroVeredicto === 'NO_CUMPLE') {
+    visibles = visibles.filter((f) => f.estadoVeredicto === 'NO_CUMPLE')
+  }
+  if (cfg.filtroTexto) {
+    const q = cfg.filtroTexto
+    visibles = visibles.filter(
+      (f) =>
+        f.nombre.toLowerCase().includes(q) ||
+        f.supervisor.toLowerCase().includes(q) ||
+        f.oficina.toLowerCase().includes(q),
+    )
+  }
+
+  const tbody = document.getElementById('desc-tabla-body')
+  if (!tbody) return
+
+  if (visibles.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="8" style="text-align: center; padding: 36px; color: #94a3b8;">
+          No hay practicantes que coincidan con este filtro en el período seleccionado.
+        </td>
+      </tr>
+    `
+    return
+  }
+
+  tbody.innerHTML = visibles
+    .map((f) => {
+      const claveEsc = escaparAttrJS(f.clave)
+      const estaExpandido = !!(
+        cfg.filasExpandidas && cfg.filasExpandidas[f.clave]
+      )
+      const pctBar = Math.min(100, f.pctCumplimiento)
+      const fillCls =
+        f.estadoVeredicto === 'CALIFICA'
+          ? 'fill-teal'
+          : f.pctCumplimiento >= 80
+            ? 'fill-blue'
+            : 'fill-rose'
+
+      let saldoHtml = `<span class="cell-balance-zero">Al día</span>`
+      if (f.balanceMinutos > 0) {
+        saldoHtml = `<span class="cell-balance-pos">+${formatearMinutos(f.balanceMinutos)}</span>`
+      } else if (f.balanceMinutos < 0) {
+        saldoHtml = `<span class="cell-balance-neg">${formatearMinutos(f.balanceMinutos)}</span>`
+      }
+
+      const veredictoHtml =
+        f.estadoVeredicto === 'SIN_META'
+          ? `<span class="desc-verdict-pill verdict-neutral">Sin meta</span>`
+          : f.estadoVeredicto === 'CALIFICA'
+            ? `<span class="desc-verdict-pill verdict-ok">100% Descuento</span><span class="desc-verdict-sub sub-ok">Cumplió meta (${f.pctCumplimiento}%)</span>`
+            : `<span class="desc-verdict-pill verdict-fail">No cumplió</span><span class="desc-verdict-sub">Debe ${formatearMinutos(f.minutosAdeudados)} (${f.pctCumplimiento}%)</span>`
+
+      const chipsActividad = []
+      if (f.asistencias > 0) {
+        chipsActividad.push(
+          `<span class="desc-mini-chip mc-ok" title="Jornadas completadas">${f.asistencias} asist.</span>`,
+        )
+      }
+      if (f.permisos + f.feriados > 0) {
+        chipsActividad.push(
+          `<span class="desc-mini-chip mc-perm" title="Permisos autorizados y feriados computados">${f.permisos + f.feriados} perm.</span>`,
+        )
+      }
+      if (f.faltas > 0) {
+        chipsActividad.push(
+          `<span class="desc-mini-chip mc-falta" title="Faltas registradas">${f.faltas} falta${f.faltas === 1 ? '' : 's'}</span>`,
+        )
+      }
+      if (f.diasSinRegistro > 0 && !f.tieneDiasCustom) {
+        chipsActividad.push(
+          `<span class="desc-mini-chip mc-sinreg" title="Días hábiles del corte sin registro ni incidencia">${f.diasSinRegistro} sin reg.</span>`,
+        )
+      }
+      if (chipsActividad.length === 0) {
+        chipsActividad.push(`<span style="color:#94a3b8;">—</span>`)
+      }
+
+      let subRowHtml = ''
+      if (estaExpandido) {
+        const subFilas =
+          f.detalleDias.length === 0
+            ? `<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:12px;">Sin días hábiles en este rango.</td></tr>`
+            : f.detalleDias
+                .map((item) => {
+                  const idEsc = escaparAttrJS(f.idPracticante)
+                  const fEsc = escaparAttrJS(item.fecha)
+                  if (!item.tieneRegistro) {
+                    return `
+                      <tr>
+                        <td style="font-weight:600;color:#0f172a;">${formatearNombreDiaFecha(item.fecha)}</td>
+                        <td style="color:#94a3b8;">-- → --</td>
+                        <td><span class="cal-status-pill st-amber">Sin registro</span></td>
+                        <td style="color:#e11d48;font-weight:600;">0h 00m</td>
+                        <td style="text-align:right;">
+                          <button type="button" class="cal-subtable-edit-btn" onclick="abrirModalDetalleJornada('${idEsc}', '${fEsc}')">
+                            Regularizar ›
+                          </button>
+                        </td>
+                      </tr>
+                    `
+                  }
+                  const d = item.dia
+                  const hEnt = d.horaEntradaReal
+                    ? formatearHoraSinSegundos(d.horaEntradaReal)
+                    : '--'
+                  const hSal = d.horaSalidaReal
+                    ? formatearHoraSinSegundos(d.horaSalidaReal)
+                    : '--'
+                  const estPill = obtenerEstadoPillMinimalista(
+                    item.practicante,
+                    d,
+                  )
+                  const hrsTxt =
+                    d.estado === 'EN_CURSO'
+                      ? `<span style="color:#2563eb;font-weight:600;">${formatearMinutos(d.minutos || 0)} (en curso)</span>`
+                      : `<strong>${formatearMinutos(item.minutosComputados)}</strong>`
+                  return `
+                    <tr>
+                      <td style="font-weight:600;color:#0f172a;">${formatearNombreDiaFecha(item.fecha)}</td>
+                      <td>${hEnt} → ${hSal}</td>
+                      <td>${estPill}</td>
+                      <td>${hrsTxt}</td>
+                      <td style="text-align:right;">
+                        <button type="button" class="cal-subtable-edit-btn" onclick="abrirModalDetalleJornada('${idEsc}', '${fEsc}')">
+                          Ver / Editar ›
+                        </button>
+                      </td>
+                    </tr>
+                  `
+                })
+                .join('')
+
+        subRowHtml = `
+          <tr class="cal-subrow">
+            <td colspan="8">
+              <div class="cal-subtable-box">
+                <div class="cal-subtable-head">
+                  <span>Auditoría día por día · ${f.nombre} (${f.diasEvaluados} ${f.diasEvaluados === 1 ? 'día meta' : 'días meta'})</span>
+                  <span class="sub-sum-note">Computado: ${formatearMinutos(f.subtotalMinutos)} / Meta: ${formatearMinutos(f.metaMinutos)}</span>
+                </div>
+                <table class="cal-subtable">
+                  <thead>
+                    <tr>
+                      <th>Fecha hábil</th>
+                      <th>Entrada → Salida</th>
+                      <th>Estado</th>
+                      <th>Computado</th>
+                      <th style="text-align:right;">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody>${subFilas}</tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+        `
+      }
+
+      return `
+        <tr class="desc-row">
+          <td>
+            <button
+              type="button"
+              class="cal-expand-btn ${estaExpandido ? 'expanded' : ''}"
+              onclick="toggleDetalleDiasDescuento('${claveEsc}')"
+              title="${estaExpandido ? 'Ocultar auditoría diaria' : 'Ver detalle día por día (incluye días sin registro)'}"
+            >
+              ▸
+            </button>
+          </td>
+          <td>
+            <strong style="color:#0f172a;cursor:pointer;" onclick="toggleDetalleDiasDescuento('${claveEsc}')">${f.nombre}</strong>
+            <div class="cal-sum-prac-sub">${f.oficina} · Meta diaria ${formatearMinutos(f.metaDiariaMinutos)}</div>
+          </td>
+          <td>${renderizarPillPastel(f.supervisor)}</td>
+          <td class="text-center">
+            <div class="desc-days-editor">
+              <input
+                type="number"
+                min="0"
+                max="365"
+                class="desc-days-input ${f.tieneDiasCustom ? 'is-custom' : ''}"
+                value="${f.diasEvaluados}"
+                onchange="actualizarDiasPersonalizadosDescuento('${claveEsc}', this.value)"
+                title="${f.tieneDiasCustom ? `Ajustado manualmente (período base: ${f.diasHabilesBase} días)` : 'Editable si ingresó a mitad del período'}"
+              />
+              ${
+                f.tieneDiasCustom
+                  ? `<button type="button" class="desc-days-reset-btn" onclick="resetearDiasPersonalizadosDescuento('${claveEsc}')" title="Restaurar a ${f.diasHabilesBase} días del período">↺</button>`
+                  : ''
+              }
+            </div>
+          </td>
+          <td class="text-center">
+            <div class="desc-activity-summary">${chipsActividad.join('')}</div>
+          </td>
+          <td class="cal-progress-cell">
+            <div class="cal-progress-top">
+              <strong>${formatearMinutos(f.subtotalMinutos)}</strong>
+              <span class="cal-progress-meta">/ ${formatearMinutos(f.metaMinutos)}</span>
+            </div>
+            <div class="cal-progress-track">
+              <div class="cal-progress-fill ${fillCls}" style="width: ${pctBar}%;"></div>
+            </div>
+          </td>
+          <td class="text-center">${saldoHtml}</td>
+          <td class="text-center">${veredictoHtml}</td>
+        </tr>
+        ${subRowHtml}
+      `
+    })
+    .join('')
+}
+
+function exportarReporteDescuentosCSV() {
+  const data = calcularFilasReporteDescuentos()
+  if (!data.filas || data.filas.length === 0) {
+    mostrarToast(
+      'No hay practicantes para exportar en este período.',
+      'warning',
+    )
+    return
+  }
+
+  const escCSV = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`
+  const headers = [
+    'Período',
+    'Oficina',
+    'Practicante',
+    'Supervisor',
+    'Días Hábiles Evaluados',
+    'Ajuste Manual Días',
+    'Asistencias',
+    'Permisos y Feriados',
+    'Faltas',
+    'Días Sin Registro',
+    'Horas Computadas',
+    'Meta del Período',
+    'Balance',
+    '% Cumplimiento',
+    'Descuento Asignado',
+    'Detalle',
+  ]
+
+  const rows = data.filas.map((f) => {
+    const descTxt =
+      f.estadoVeredicto === 'CALIFICA'
+        ? '100% Descuento'
+        : f.estadoVeredicto === 'NO_CUMPLE'
+          ? 'No cumplió (0%)'
+          : 'Sin meta'
+    const detalleTxt =
+      f.estadoVeredicto === 'CALIFICA'
+        ? 'Cumplió con la meta de horas asignadas'
+        : f.estadoVeredicto === 'NO_CUMPLE'
+          ? `No cumplió: debe ${formatearMinutos(f.minutosAdeudados)}`
+          : 'Sin días hábiles evaluados'
+    const balTxt =
+      f.balanceMinutos > 0
+        ? `+${formatearMinutos(f.balanceMinutos)}`
+        : f.balanceMinutos < 0
+          ? formatearMinutos(f.balanceMinutos)
+          : 'Al día'
+
+    return [
+      data.periodo.etiqueta,
+      f.oficina,
+      f.nombre,
+      f.supervisor,
+      f.diasEvaluados,
+      f.tieneDiasCustom ? 'Sí' : 'No',
+      f.asistencias,
+      f.permisos + f.feriados,
+      f.faltas,
+      f.tieneDiasCustom ? 0 : f.diasSinRegistro,
+      formatearMinutos(f.subtotalMinutos),
+      formatearMinutos(f.metaMinutos),
+      balTxt,
+      `${f.pctCumplimiento}%`,
+      descTxt,
+      detalleTxt,
+    ]
+      .map(escCSV)
+      .join(',')
+  })
+
+  const csvContent =
+    '\uFEFF' + [headers.map(escCSV).join(','), ...rows].join('\r\n')
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `Reporte_Descuentos_${data.periodo.inicio}_a_${data.periodo.fin}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+  mostrarToast('Reporte de descuentos exportado en CSV.', 'success')
+}
+
+async function copiarResumenDescuentos() {
+  const data = calcularFilasReporteDescuentos()
+  if (!data.filas || data.filas.length === 0) {
+    mostrarToast('No hay datos para copiar.', 'warning')
+    return
+  }
+
+  const califican = data.filas.filter((f) => f.estadoVeredicto === 'CALIFICA')
+  const noCumplen = data.filas.filter((f) => f.estadoVeredicto === 'NO_CUMPLE')
+  const oficina =
+    appState.modoSuperAdmin && esElegibleSuperAdmin()
+      ? 'Todas las Oficinas'
+      : appState.supervisor?.oficina || 'Innovación y Desarrollo'
+
+  const lineas = [
+    `REPORTE DE CUMPLIMIENTO Y DESCUENTOS`,
+    `Oficina: ${oficina}`,
+    `Período: ${data.periodo.etiqueta} (${data.diasHabilesBase} días hábiles${data.excluirHoyEfectivo ? ', excluyendo hoy' : ''})`,
+    `Regla: ${data.tolerancia === 0 ? 'Estricto (0 min)' : `Tolerancia ${data.tolerancia} min`}`,
+    ``,
+    `CALIFICAN AL 100% DE DESCUENTO (${califican.length}/${data.filas.length}):`,
+  ]
+
+  if (califican.length === 0) {
+    lineas.push(`- Ninguno en este período`)
+  } else {
+    califican.forEach((f) => {
+      const extraCustom = f.tieneDiasCustom
+        ? ` [${f.diasEvaluados}d eval.]`
+        : ''
+      lineas.push(
+        `- ${f.nombre} (${f.supervisor}): ${formatearMinutos(f.subtotalMinutos)} / ${formatearMinutos(f.metaMinutos)} -> 100% Descuento${extraCustom}`,
+      )
+    })
+  }
+
+  lineas.push(``)
+  lineas.push(
+    `NO CUMPLIERON LA META (${noCumplen.length}/${data.filas.length}):`,
+  )
+
+  if (noCumplen.length === 0) {
+    lineas.push(`- Todos cumplieron con las horas asignadas`)
+  } else {
+    noCumplen.forEach((f) => {
+      const extraCustom = f.tieneDiasCustom
+        ? ` [${f.diasEvaluados}d eval.]`
+        : ''
+      lineas.push(
+        `- ${f.nombre} (${f.supervisor}): ${formatearMinutos(f.subtotalMinutos)} / ${formatearMinutos(f.metaMinutos)} -> Debe ${formatearMinutos(f.minutosAdeudados)} (${f.pctCumplimiento}%)${extraCustom}`,
+      )
+    })
+  }
+
+  const textoFinal = lineas.join('\n')
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(textoFinal)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = textoFinal
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    mostrarToast('Resumen copiado al portapapeles.', 'success')
+  } catch (e) {
+    mostrarToast('No se pudo copiar automáticamente.', 'error')
+  }
+}
+
+function imprimirReporteDescuentos() {
+  const data = calcularFilasReporteDescuentos()
+  if (!data.filas || data.filas.length === 0) {
+    mostrarToast('No hay datos para imprimir.', 'warning')
+    return
+  }
+
+  const califican = data.filas.filter((f) => f.estadoVeredicto === 'CALIFICA')
+  const noCumplen = data.filas.filter((f) => f.estadoVeredicto === 'NO_CUMPLE')
+  const oficina =
+    appState.modoSuperAdmin && esElegibleSuperAdmin()
+      ? 'Todas las Oficinas'
+      : appState.supervisor?.oficina || 'Innovación y Desarrollo'
+  const fechaEmision = new Date().toLocaleString('es-PE')
+
+  const filasHtml = data.filas
+    .map((f) => {
+      const balTxt =
+        f.balanceMinutos > 0
+          ? `+${formatearMinutos(f.balanceMinutos)}`
+          : f.balanceMinutos < 0
+            ? formatearMinutos(f.balanceMinutos)
+            : 'Al día'
+      const veredicto =
+        f.estadoVeredicto === 'CALIFICA'
+          ? `<span class="badge-ok">100% Descuento</span>`
+          : f.estadoVeredicto === 'NO_CUMPLE'
+            ? `<span class="badge-fail">No cumplió · Debe ${formatearMinutos(f.minutosAdeudados)}</span>`
+            : `<span class="badge-neu">Sin meta</span>`
+
+      return `
+        <tr>
+          <td><strong>${f.nombre}</strong><div class="sub">${f.oficina}</div></td>
+          <td>${f.supervisor}</td>
+          <td class="tc">${f.diasEvaluados}${f.tieneDiasCustom ? '*' : ''}</td>
+          <td class="tc">${formatearMinutos(f.subtotalMinutos)}</td>
+          <td class="tc">${formatearMinutos(f.metaMinutos)}</td>
+          <td class="tc">${balTxt}</td>
+          <td class="tc">${veredicto}</td>
+        </tr>
+      `
+    })
+    .join('')
+
+  const win = window.open('', '_blank', 'width=980,height=740')
+  if (!win) {
+    mostrarToast(
+      'Permite las ventanas emergentes para imprimir o guardar en PDF.',
+      'warning',
+    )
+    return
+  }
+
+  win.document.write(`<!doctype html>
+  <html lang="es">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Reporte de Descuentos - ${data.periodo.etiqueta}</title>
+      <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+        body { margin: 28px; color: #0f172a; background: #fff; }
+        .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #4b0082; padding-bottom: 14px; margin-bottom: 18px; }
+        .head h1 { margin: 0; font-size: 20px; color: #4b0082; }
+        .head p { margin: 4px 0 0; font-size: 12px; color: #64748b; }
+        .meta { text-align: right; font-size: 11.5px; color: #475569; line-height: 1.5; }
+        .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
+        .kpi { border: 1px solid #d7e0ec; border-radius: 10px; padding: 10px 14px; }
+        .kpi-l { font-size: 11px; color: #64748b; }
+        .kpi-v { font-size: 18px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+        th { background: #f8fafc; color: #475569; text-align: left; padding: 9px 10px; border-bottom: 1px solid #cbd5e1; font-size: 11px; }
+        td { padding: 9px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+        .tc { text-align: center; white-space: nowrap; }
+        .sub { font-size: 10.5px; color: #64748b; }
+        .badge-ok { background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; padding: 2px 8px; border-radius: 99px; font-weight: 700; font-size: 11px; }
+        .badge-fail { background: #fff1f2; color: #e11d48; border: 1px solid #fecdd3; padding: 2px 8px; border-radius: 99px; font-weight: 700; font-size: 11px; }
+        .badge-neu { background: #f8fafc; color: #64748b; border: 1px solid #e2e8f0; padding: 2px 8px; border-radius: 99px; font-size: 11px; }
+        .foot { margin-top: 18px; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+        @media print { body { margin: 14px; } }
+      </style>
+    </head>
+    <body>
+      <div class="head">
+        <div>
+          <h1>Reporte de Cumplimiento y Descuentos</h1>
+          <p>Control de Asistencia · Oficina: ${oficina}</p>
+        </div>
+        <div class="meta">
+          <div><strong>Período:</strong> ${data.periodo.etiqueta}</div>
+          <div><strong>Días hábiles base:</strong> ${data.diasHabilesBase}${data.excluirHoyEfectivo ? ' (sin hoy)' : ''}</div>
+          <div><strong>Emitido:</strong> ${fechaEmision}</div>
+        </div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi">
+          <div class="kpi-l">Califican al 100% de descuento</div>
+          <div class="kpi-v" style="color:#0f766e;">${califican.length} de ${data.filas.length}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-l">No cumplieron meta</div>
+          <div class="kpi-v" style="color:#e11d48;">${noCumplen.length}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-l">Regla de evaluación</div>
+          <div class="kpi-v" style="font-size:14px;color:#1d4ed8;">${data.tolerancia === 0 ? 'Estricto (0 min)' : `Tolerancia ${data.tolerancia} min`}</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Practicante</th>
+            <th>Supervisor</th>
+            <th class="tc">Días Meta</th>
+            <th class="tc">Horas Computadas</th>
+            <th class="tc">Meta</th>
+            <th class="tc">Balance</th>
+            <th class="tc">Descuento</th>
+          </tr>
+        </thead>
+        <tbody>${filasHtml}</tbody>
+      </table>
+
+      <div class="foot">
+        <span>Permisos autorizados, descansos médicos y feriados computan horas. * Indica días hábiles ajustados manualmente.</span>
+        <span>Responsable: ${obtenerNombreSupervisorActual()}</span>
+      </div>
+      <script>window.onload = function () { window.print(); };</script>
+    </body>
+  </html>`)
+  win.document.close()
 }
