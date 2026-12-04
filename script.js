@@ -87,6 +87,8 @@ let appState = {
   fechaHoy: null,
   promesaPrecarga: null,
   promesaHistorico: null,
+  operacionesEscrituraPendientes: 0,
+  colaErroresCriticos: [],
   loginIdSupervisorSeleccionado: null,
   gestionUsuarios: {
     cargado: false,
@@ -165,6 +167,30 @@ window.addEventListener('DOMContentLoaded', () => {
   })
 
   setInterval(actualizarMinutosEnVivo, 30000)
+
+  // Proteger contra cierre accidental de pestaña mientras un cambio InLive aún se está guardando en Sheets
+  window.addEventListener('beforeunload', (e) => {
+    if (appState.operacionesEscrituraPendientes > 0) {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+  })
+
+  // Al regresar a la pestaña tras horas abierta, detectar si cambió el día y refrescar
+  document.addEventListener('visibilitychange', () => {
+    if (
+      document.visibilityState === 'visible' &&
+      appState.supervisor &&
+      appState.fechaHoy &&
+      appState.operacionesEscrituraPendientes === 0
+    ) {
+      const ahora = new Date()
+      const hoyLocal = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`
+      if (hoyLocal !== appState.fechaHoy) {
+        recargarDatos({ silencioso: true }).catch(() => {})
+      }
+    }
+  })
 
   const sesionGuardada = localStorage.getItem(STORAGE_KEY_USER)
   if (sesionGuardada) {
@@ -312,7 +338,47 @@ function cambiarTab(nombreTab) {
   }
 }
 
-async function llamarAppsScript(datos, conLoading = true) {
+const ACCIONES_ESCRITURA_GAS = new Set([
+  'marcar',
+  'anular',
+  'reportar_incidencia',
+  'editar_marcacion',
+  'editar_jornada',
+  'guardar_usuario_supervisor',
+  'resetear_contrasena_usuario',
+  'guardar_practicante',
+  'cambiar_contrasena',
+])
+
+function formatearErrorLegible(err) {
+  if (!err) return 'Error desconocido al comunicarse con el servidor.'
+  const msgRaw = String(err.message || err || '').trim()
+  const msgLower = msgRaw.toLowerCase()
+
+  if (err.name === 'AbortError' || msgLower.includes('abort')) {
+    return 'El servidor tardó demasiado en responder (tiempo de espera agotado tras varios intentos). Verifica tu conexión a internet.'
+  }
+  if (
+    err.name === 'TypeError' ||
+    msgLower.includes('failed to fetch') ||
+    msgLower.includes('network') ||
+    msgLower.includes('net::')
+  ) {
+    return 'Sin conexión a internet o no se pudo contactar al servidor de Google Sheets tras varios intentos.'
+  }
+  if (err.name === 'SyntaxError' || msgLower.includes('unexpected token')) {
+    return 'El servidor de Google devolvió una respuesta temporalmente inválida. Por favor vuelve a intentarlo.'
+  }
+  if (err._httpStatus && err._httpStatus >= 500) {
+    return `El servidor de Google presentó un error temporal (HTTP ${err._httpStatus}). Por favor vuelve a intentarlo.`
+  }
+  if (err._httpStatus === 429) {
+    return 'Demasiadas solicitudes simultáneas en Google Sheets (HTTP 429). Espera unos segundos y vuelve a intentarlo.'
+  }
+  return msgRaw || 'No se pudo completar la operación en el servidor.'
+}
+
+async function llamarAppsScript(datos, conLoading = true, opciones = {}) {
   if (!SCRIPT_URL || SCRIPT_URL.includes('AKfycbz...')) {
     alert(
       'Por favor abre index.html y coloca tu URL /exec de Google Apps Script en la constante SCRIPT_URL (línea 448).',
@@ -320,9 +386,28 @@ async function llamarAppsScript(datos, conLoading = true) {
     throw new Error('URL de Apps Script no configurada.')
   }
 
-  if (conLoading) mostrarLoading('Sincronizando...')
+  const maxIntentos =
+    typeof opciones.maxIntentos === 'number' && opciones.maxIntentos >= 1
+      ? opciones.maxIntentos
+      : 4
+  const timeoutMs =
+    typeof opciones.timeoutMs === 'number' && opciones.timeoutMs >= 1000
+      ? opciones.timeoutMs
+      : 20000
+  const backoffMs = Array.isArray(opciones.backoffMs)
+    ? opciones.backoffMs
+    : [1500, 3000, 6000]
 
-  const payloadEnvio =
+  const esEscritura = !!(
+    datos &&
+    datos.accion &&
+    ACCIONES_ESCRITURA_GAS.has(datos.accion)
+  )
+
+  if (conLoading) mostrarLoading('Sincronizando...')
+  if (esEscritura) appState.operacionesEscrituraPendientes++
+
+  const payloadBase =
     datos &&
     typeof datos === 'object' &&
     datos.accion &&
@@ -332,37 +417,83 @@ async function llamarAppsScript(datos, conLoading = true) {
           ...datos,
           modoSuperAdmin: !!(appState.modoSuperAdmin && esElegibleSuperAdmin()),
         }
-      : datos
+      : { ...(datos || {}) }
 
-  // Función interna con 1 reintento automático para mitigar parpadeos de DNS o red (ERR_NAME_NOT_RESOLVED)
+  const esErrorReintentable = (err) => {
+    if (!err || err._errorNegocio) return false
+    const msg = String(err.message || '').toLowerCase()
+    const httpStatus = err._httpStatus || 0
+    return (
+      err.name === 'AbortError' ||
+      err.name === 'TypeError' ||
+      err.name === 'SyntaxError' ||
+      msg.includes('failed to fetch') ||
+      msg.includes('network') ||
+      msg.includes('net::') ||
+      msg.includes('está ocupado') ||
+      httpStatus === 408 ||
+      httpStatus === 429 ||
+      httpStatus >= 500
+    )
+  }
+
+  // Motor de reintentos automáticos con timeout y backoff exponencial
   const ejecutarConReintento = async (intento = 1) => {
+    const payloadIntento =
+      intento > 1 ? { ...payloadBase, esReintento: true } : payloadBase
+
+    let controller = null
+    let timerTimeout = null
+    if (typeof AbortController !== 'undefined') {
+      controller = new AbortController()
+      timerTimeout = setTimeout(() => controller.abort(), timeoutMs)
+    }
+
     try {
-      const respuesta = await fetch(SCRIPT_URL, {
+      const fetchOpts = {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payloadEnvio),
-      })
+        body: JSON.stringify(payloadIntento),
+      }
+      if (controller) fetchOpts.signal = controller.signal
 
-      if (!respuesta.ok) throw new Error(`Error HTTP: ${respuesta.status}`)
+      const respuesta = await fetch(SCRIPT_URL, fetchOpts)
+      if (timerTimeout) clearTimeout(timerTimeout)
+
+      if (!respuesta.ok) {
+        const httpErr = new Error(`Error HTTP: ${respuesta.status}`)
+        httpErr._httpStatus = respuesta.status
+        throw httpErr
+      }
 
       const data = await respuesta.json()
-      if (!data.success) throw new Error(data.error || 'Error en la operación.')
+      if (!data.success) {
+        const bizErr = new Error(data.error || 'Error en la operación.')
+        const errLower = String(data.error || '').toLowerCase()
+        if (!errLower.includes('está ocupado')) {
+          bizErr._errorNegocio = true
+        }
+        throw bizErr
+      }
       return data
     } catch (err) {
-      const msg = String(err.message || '').toLowerCase()
-      const esFalloRed =
-        err.name === 'TypeError' ||
-        msg.includes('failed to fetch') ||
-        msg.includes('network') ||
-        msg.includes('net::')
+      if (timerTimeout) clearTimeout(timerTimeout)
 
-      if (intento === 1 && esFalloRed) {
+      if (intento < maxIntentos && esErrorReintentable(err)) {
+        const espera =
+          backoffMs[Math.min(intento - 1, backoffMs.length - 1)] || 3000
         console.warn(
-          'Reintento automático tras fallo de conexión o DNS...',
+          `Reintento automático ${intento + 1}/${maxIntentos} tras fallo transitorio (${datos?.accion || 'GAS'}):`,
           err,
         )
-        await new Promise((resolve) => setTimeout(resolve, 1200))
-        return ejecutarConReintento(2)
+        if (!conLoading && esEscritura) {
+          setSyncStatus(
+            'syncing',
+            `Reintentando (${intento + 1}/${maxIntentos})...`,
+          )
+        }
+        await new Promise((resolve) => setTimeout(resolve, espera))
+        return ejecutarConReintento(intento + 1)
       }
       throw err
     }
@@ -376,6 +507,13 @@ async function llamarAppsScript(datos, conLoading = true) {
     if (conLoading) ocultarLoading()
     console.warn('Error en comunicación con Apps Script:', err)
     throw err
+  } finally {
+    if (esEscritura) {
+      appState.operacionesEscrituraPendientes = Math.max(
+        0,
+        appState.operacionesEscrituraPendientes - 1,
+      )
+    }
   }
 }
 
@@ -817,7 +955,11 @@ async function recargarDatos(opciones = {}) {
     iniciarPrecargaSemanasRecientes()
   } catch (err) {
     if (!silencioso) {
-      mostrarToast(err.message || 'Error al sincronizar con Sheets', 'error')
+      mostrarErrorPantallaCompleta({
+        titulo: 'Error al sincronizar con Google Sheets',
+        mensaje: formatearErrorLegible(err),
+        nota: 'No se pudieron actualizar los datos en pantalla. Cierra este aviso y vuelve a presionar Sincronizar.',
+      })
     } else {
       throw err
     }
@@ -926,10 +1068,11 @@ async function toggleModoSuperAdmin() {
   } catch (err) {
     appState.modoSuperAdmin = modoAnterior
     actualizarBadgeAdminYOficina()
-    mostrarToast(
-      err.message || 'No se pudo cambiar el modo de visualización.',
-      'error',
-    )
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo cambiar el modo de visualización',
+      mensaje: formatearErrorLegible(err),
+      nota: 'Se mantuvo el modo anterior. Cierra este aviso y vuelve a intentarlo.',
+    })
   } finally {
     appState.cambiandoModoSuperAdmin = false
     ocultarSplashScreen(350)
@@ -2370,10 +2513,11 @@ async function seleccionarSemana(fechaLunes) {
   } catch (err) {
     ocultarLoading()
     console.warn('Fallo al obtener archivo histórico:', err)
-    mostrarToast(
-      'No se pudo descargar el archivo histórico por conexión o red.',
-      'warning',
-    )
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo cargar la semana seleccionada',
+      mensaje: formatearErrorLegible(err),
+      nota: 'Cierra este aviso y vuelve a seleccionar la semana para reintentar.',
+    })
   }
 }
 
@@ -3554,7 +3698,11 @@ async function asegurarHistoricoCompleto() {
     } catch (err) {
       if (versionHistorico !== appState.recargaVersion) return
       console.error('Error al cargar archivo histórico:', err)
-      mostrarToast('No se pudo cargar todo el archivo histórico.', 'warning')
+      mostrarErrorPantallaCompleta({
+        titulo: 'No se pudo cargar el archivo histórico',
+        mensaje: formatearErrorLegible(err),
+        nota: 'Cierra este aviso y vuelve a seleccionar el periodo en el Calendario.',
+      })
     } finally {
       ocultarLoading()
       if (spinnerCal) spinnerCal.classList.add('hidden')
@@ -6842,7 +6990,12 @@ async function guardarEdicionJornada() {
     renderizarTodo()
   } catch (err) {
     setSyncStatus('error', 'Error al corregir')
-    mostrarToast('No se pudo guardar la corrección: ' + err.message, 'error')
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo guardar la corrección de jornada',
+      contexto: `${practicante.nombre || practicante.usuario} • Fecha: ${fechaNueva}`,
+      mensaje: formatearErrorLegible(err),
+      nota: 'Los cambios no se guardaron en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
+    })
   } finally {
     if (btnGuardar) {
       btnGuardar.disabled = false
@@ -6984,7 +7137,12 @@ async function ejecutarMarcacion(idPracticante, tipo, idx) {
     }
     renderizarTodo()
     setSyncStatus('error', 'Error al guardar')
-    mostrarToast('No se pudo guardar en Sheets: ' + err.message, 'error')
+    mostrarErrorPantallaCompleta({
+      titulo: `No se pudo guardar la ${tipo}`,
+      contexto: `${estadoAnterior.nombre || estadoAnterior.usuario} • Hora intentada: ${horaVisual}`,
+      mensaje: formatearErrorLegible(err),
+      nota: 'La marcación fue revertida en pantalla y NO se registró en Google Sheets. Cierra este aviso y vuelve a marcar.',
+    })
   }
 }
 
@@ -7179,7 +7337,12 @@ async function confirmarAnulacion() {
     }
     renderizarTodo()
     setSyncStatus('error', 'Error al anular')
-    mostrarToast('Error al anular en Sheets: ' + err.message, 'error')
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo anular la marcación',
+      contexto: `${estadoAnterior.nombre || estadoAnterior.usuario} • ${tipoAnulacion}`,
+      mensaje: formatearErrorLegible(err),
+      nota: 'La anulación fue revertida en pantalla y el registro sigue activo en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
+    })
   }
 }
 
@@ -7320,7 +7483,12 @@ async function confirmarIncidencia() {
     actualizarDesgloseSemanalEnMemoria(idPracticante, 'ANULAR_INCIDENCIA')
     renderizarTodo()
     setSyncStatus('error', 'Error al registrar')
-    mostrarToast('Error al guardar en Sheets: ' + err.message, 'error')
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo registrar la incidencia',
+      contexto: `${estadoAnterior.nombre || estadoAnterior.usuario} • ${tipo}`,
+      mensaje: formatearErrorLegible(err),
+      nota: 'La incidencia fue revertida en pantalla y NO se guardó en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
+    })
   }
 }
 
@@ -7360,6 +7528,81 @@ function mostrarToast(mensaje, tipo = 'info') {
     toast.style.transition = 'all 0.3s ease'
     setTimeout(() => toast.remove(), 300)
   }, 4000)
+}
+
+// ==========================================================
+// ALERTA DE ERROR A PANTALLA COMPLETA (SOLO ERRORES DE GUARDADO / SERVIDOR)
+// ==========================================================
+function mostrarErrorPantallaCompleta({
+  titulo = 'No se pudo completar la operación',
+  contexto = '',
+  mensaje = '',
+  nota = 'El cambio no se guardó en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
+} = {}) {
+  appState.colaErroresCriticos.push({
+    titulo,
+    contexto,
+    mensaje: mensaje || 'Error inesperado de comunicación con el servidor.',
+    nota,
+  })
+  renderizarErrorPantallaCompletaActual()
+}
+
+function renderizarErrorPantallaCompletaActual() {
+  const overlay = document.getElementById('overlay-error-critico')
+  if (!overlay) return
+
+  const cola = appState.colaErroresCriticos || []
+  if (cola.length === 0) {
+    overlay.classList.add('hidden')
+    return
+  }
+
+  const actual = cola[0]
+  const elTitulo = document.getElementById('error-critico-titulo')
+  const elContexto = document.getElementById('error-critico-contexto')
+  const elMensaje = document.getElementById('error-critico-mensaje')
+  const elNota = document.getElementById('error-critico-nota')
+  const elCola = document.getElementById('error-critico-cola-badge')
+  const btnCerrar = document.getElementById('btn-cerrar-error-critico')
+
+  if (elTitulo) elTitulo.textContent = actual.titulo
+  if (elMensaje) elMensaje.textContent = actual.mensaje
+  if (elNota) elNota.textContent = actual.nota
+
+  if (elContexto) {
+    if (actual.contexto) {
+      elContexto.textContent = actual.contexto
+      elContexto.classList.remove('hidden')
+    } else {
+      elContexto.textContent = ''
+      elContexto.classList.add('hidden')
+    }
+  }
+
+  if (elCola) {
+    if (cola.length > 1) {
+      elCola.textContent = `Aviso 1 de ${cola.length} errores pendientes`
+      elCola.classList.remove('hidden')
+    } else {
+      elCola.classList.add('hidden')
+    }
+  }
+
+  if (btnCerrar) {
+    btnCerrar.textContent =
+      cola.length > 1 ? 'Siguiente aviso de error' : 'Entendido, cerrar'
+  }
+
+  overlay.classList.remove('hidden')
+  if (btnCerrar) btnCerrar.focus()
+}
+
+function cerrarErrorPantallaCompleta() {
+  if (appState.colaErroresCriticos && appState.colaErroresCriticos.length > 0) {
+    appState.colaErroresCriticos.shift()
+  }
+  renderizarErrorPantallaCompletaActual()
 }
 
 // ==========================================
@@ -7458,7 +7701,11 @@ async function ejecutarCambioPassword(e) {
       btnGuardar.disabled = false
       btnGuardar.textContent = 'Guardar Contraseña'
     }
-    mostrarToast(err.message || 'Error al cambiar la contraseña.', 'error')
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo cambiar la contraseña',
+      mensaje: formatearErrorLegible(err),
+      nota: 'Tu contraseña actual no fue modificada. Cierra este aviso y vuelve a intentarlo.',
+    })
   }
 }
 
@@ -7515,10 +7762,11 @@ async function cargarGestionUsuarios(forzar = false) {
     }
   } catch (err) {
     if (versionReq !== appState.recargaVersion) return
-    mostrarToast(
-      err.message || 'No se pudo cargar el listado de usuarios.',
-      'error',
-    )
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo cargar el listado de usuarios',
+      mensaje: formatearErrorLegible(err),
+      nota: 'Cierra este aviso y vuelve a presionar Sincronizar en la pestaña Usuarios.',
+    })
   } finally {
     if (loadingBox) loadingBox.classList.add('hidden')
     if (versionReq === appState.recargaVersion) {
@@ -8029,7 +8277,12 @@ async function guardarUsuarioSupervisor(e) {
     recargarDatos({ silencioso: true, sinLoading: true }).catch(() => {})
     cargarListaSupervisores().catch(() => {})
   } catch (err) {
-    mostrarToast(err.message || 'No se pudo guardar el usuario.', 'error')
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo guardar el usuario',
+      contexto: `${nombre} (${usuarioCampo})`,
+      mensaje: formatearErrorLegible(err),
+      nota: 'El cambio no se registró en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
+    })
   } finally {
     if (btn) {
       btn.disabled = false
@@ -8081,7 +8334,12 @@ async function alternarEstadoUsuarioSupervisor(idSupervisor) {
     recargarDatos({ silencioso: true, sinLoading: true }).catch(() => {})
     cargarListaSupervisores().catch(() => {})
   } catch (err) {
-    mostrarToast(err.message || 'No se pudo cambiar el estado.', 'error')
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo cambiar el estado del usuario',
+      contexto: `${usr.nombre} (${usr.idSupervisor})`,
+      mensaje: formatearErrorLegible(err),
+      nota: 'El estado no fue modificado en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
+    })
   }
 }
 
@@ -8149,10 +8407,11 @@ async function ejecutarResetPasswordUsuario(e) {
     mostrarToast(res.mensaje || 'Contraseña restablecida.', 'success')
     cerrarModalResetPassword()
   } catch (err) {
-    mostrarToast(
-      err.message || 'No se pudo restablecer la contraseña.',
-      'error',
-    )
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo restablecer la contraseña',
+      mensaje: formatearErrorLegible(err),
+      nota: 'La contraseña del usuario no fue modificada. Cierra este aviso y vuelve a intentarlo.',
+    })
   } finally {
     if (btn) {
       btn.disabled = false
@@ -8369,7 +8628,12 @@ async function guardarPracticanteGestion(e) {
     await cargarGestionUsuarios(true)
     recargarDatos({ silencioso: true, sinLoading: true }).catch(() => {})
   } catch (err) {
-    mostrarToast(err.message || 'No se pudo guardar el practicante.', 'error')
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo guardar el practicante',
+      contexto: nombre,
+      mensaje: formatearErrorLegible(err),
+      nota: 'El cambio no se registró en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
+    })
   } finally {
     if (btn) {
       btn.disabled = false
@@ -8422,9 +8686,11 @@ async function alternarEstadoPracticanteGestion(idPracticante) {
     await cargarGestionUsuarios(true)
     recargarDatos({ silencioso: true, sinLoading: true }).catch(() => {})
   } catch (err) {
-    mostrarToast(
-      err.message || 'No se pudo cambiar el estado del practicante.',
-      'error',
-    )
+    mostrarErrorPantallaCompleta({
+      titulo: 'No se pudo cambiar el estado del practicante',
+      contexto: `${prac.nombre || prac.usuario} (${prac.idPracticante})`,
+      mensaje: formatearErrorLegible(err),
+      nota: 'El estado no fue modificado en Google Sheets. Cierra este aviso y vuelve a intentarlo.',
+    })
   }
 }
