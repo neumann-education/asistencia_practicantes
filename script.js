@@ -6,12 +6,100 @@ const SCRIPT_URL =
 
 const STORAGE_KEY_USER = 'IBEROTECA_TOTH_USER_SESSION'
 const STORAGE_KEY_SUPERVISORES = 'IBEROTECA_SUPERVISORES_CACHE'
+const OFICINA_SUPER_ADMIN_NORM = 'innovacion y desarrollo'
+
+function obtenerRangoSemanaActualCalendario(fechaRefISO) {
+  let hoyDt = new Date()
+  if (fechaRefISO && String(fechaRefISO).length >= 10) {
+    const partes = String(fechaRefISO).substring(0, 10).split('-')
+    if (partes.length === 3) {
+      hoyDt = new Date(
+        parseInt(partes[0], 10),
+        parseInt(partes[1], 10) - 1,
+        parseInt(partes[2], 10),
+        12,
+        0,
+        0,
+      )
+    }
+  }
+  hoyDt.setHours(12, 0, 0, 0)
+  const dow = hoyDt.getDay()
+  const diffLunes = hoyDt.getDate() - dow + (dow === 0 ? -6 : 1)
+  const iniDt = new Date(
+    hoyDt.getFullYear(),
+    hoyDt.getMonth(),
+    diffLunes,
+    12,
+    0,
+    0,
+  )
+  const finDt = new Date(iniDt)
+  finDt.setDate(iniDt.getDate() + 4)
+
+  const fmtISO = (dt) => {
+    const y = dt.getFullYear()
+    const m = String(dt.getMonth() + 1).padStart(2, '0')
+    const d = String(dt.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+
+  return {
+    inicio: fmtISO(iniDt),
+    fin: fmtISO(finDt),
+    currentYear: finDt.getFullYear(),
+    currentMonth: finDt.getMonth(),
+  }
+}
+
+function crearEstadoInicialCalendario(fechaRefISO) {
+  const semanaActual = obtenerRangoSemanaActualCalendario(fechaRefISO)
+  return {
+    currentYear: semanaActual.currentYear,
+    currentMonth: semanaActual.currentMonth,
+    selectedDateStr: null,
+    rangoActivo: true,
+    fechaInicio: semanaActual.inicio,
+    fechaFin: semanaActual.fin,
+    presetActivo: 'SEMANA',
+    filtroSede: 'TODAS',
+    filtroEstado: 'TODOS',
+    sideFilterSearch: '',
+    sideGroupBy: 'DIA',
+    sideSortBy: 'FECHA_DESC',
+    sideCollapsedGroups: {},
+    drilldownPracticanteId: null,
+    drilldownPracticanteNombre: '',
+    resumenSortCol: 'nombre',
+    resumenSortDir: 'asc',
+  }
+}
 
 let appState = {
   tabActual: 'hoy', // 'resumen' | 'hoy' | 'reporte' | 'auditoria'
   supervisoresDisponibles: [],
+  supervisoresGestion: [],
   supervisor: null,
   esAdmin: false,
+  modoSuperAdmin: false,
+  cambiandoModoSuperAdmin: false,
+  recargaVersion: 0,
+  fechaHoy: null,
+  promesaPrecarga: null,
+  promesaHistorico: null,
+  loginIdSupervisorSeleccionado: null,
+  gestionUsuarios: {
+    cargado: false,
+    cargando: false,
+    administradores: [],
+    otrosUsuarios: [],
+    practicantes: [],
+    oficinasDisponibles: [],
+    filtroGrupo: 'TODOS',
+    filtroEstado: 'ACTIVO',
+    filtroOficina: 'TODAS',
+    filtroTexto: '',
+  },
   filtroSupervisor: 'TODOS',
   filtroTextoPracticante: '',
   practicantes: [],
@@ -30,14 +118,7 @@ let appState = {
   historicoCompletoCargado: false,
   historicoCompletoCargando: false,
   vistaReporte: 'puntualidad', // 'puntualidad' | 'horarios'
-  calendar: {
-    currentYear: new Date().getFullYear(),
-    currentMonth: new Date().getMonth(),
-    selectedDateStr: null,
-    filtroSede: 'TODAS',
-    filtroEstado: 'TODOS',
-    sideFilterSearch: '',
-  },
+  calendar: crearEstadoInicialCalendario(),
 }
 
 // ==========================================================
@@ -170,25 +251,37 @@ function cambiarTab(nombreTab) {
   const btnCalendario = document.getElementById('tab-btn-calendario')
   const btnHoy = document.getElementById('tab-btn-hoy')
   const btnReporte = document.getElementById('tab-btn-reporte')
+  const btnUsuarios = document.getElementById('tab-btn-usuarios')
 
   const panelResumen = document.getElementById('panel-resumen')
   const panelCalendario = document.getElementById('panel-calendario')
   const panelHoy = document.getElementById('panel-hoy')
   const panelReporte = document.getElementById('panel-reporte')
+  const panelUsuarios = document.getElementById('panel-usuarios')
   const filterBar = document.getElementById('admin-filter-bar')
 
   // Desactivar todos los botones de tabs
-  ;[btnResumen, btnCalendario, btnHoy, btnReporte].forEach((b) => {
+  ;[btnResumen, btnCalendario, btnHoy, btnReporte, btnUsuarios].forEach((b) => {
     if (b) b.classList.remove('active')
   })
   // Ocultar todos los paneles
-  ;[panelResumen, panelCalendario, panelHoy, panelReporte].forEach((p) => {
+  ;[
+    panelResumen,
+    panelCalendario,
+    panelHoy,
+    panelReporte,
+    panelUsuarios,
+  ].forEach((p) => {
     if (p) p.classList.add('hidden')
   })
 
-  // Alternativa 1: Ocultar barra de filtros en "Resumen General", mostrar en las demás si es admin
+  // Ocultar barra global de filtros en "Resumen General" y "Usuarios"
   if (filterBar) {
-    if (appState.esAdmin && nombreTab !== 'resumen') {
+    if (
+      appState.esAdmin &&
+      nombreTab !== 'resumen' &&
+      nombreTab !== 'usuarios'
+    ) {
       filterBar.classList.remove('hidden')
     } else {
       filterBar.classList.add('hidden')
@@ -203,6 +296,10 @@ function cambiarTab(nombreTab) {
     if (btnCalendario) btnCalendario.classList.add('active')
     if (panelCalendario) panelCalendario.classList.remove('hidden')
     renderizarPanelCalendario()
+  } else if (nombreTab === 'usuarios' && appState.esAdmin) {
+    if (btnUsuarios) btnUsuarios.classList.add('active')
+    if (panelUsuarios) panelUsuarios.classList.remove('hidden')
+    cargarGestionUsuarios(false)
   } else if (nombreTab === 'reporte') {
     if (btnReporte) btnReporte.classList.add('active')
     if (panelReporte) panelReporte.classList.remove('hidden')
@@ -225,13 +322,25 @@ async function llamarAppsScript(datos, conLoading = true) {
 
   if (conLoading) mostrarLoading('Sincronizando...')
 
+  const payloadEnvio =
+    datos &&
+    typeof datos === 'object' &&
+    datos.accion &&
+    datos.accion !== 'obtener_supervisores' &&
+    datos.accion !== 'login'
+      ? {
+          ...datos,
+          modoSuperAdmin: !!(appState.modoSuperAdmin && esElegibleSuperAdmin()),
+        }
+      : datos
+
   // Función interna con 1 reintento automático para mitigar parpadeos de DNS o red (ERR_NAME_NOT_RESOLVED)
   const ejecutarConReintento = async (intento = 1) => {
     try {
       const respuesta = await fetch(SCRIPT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(datos),
+        body: JSON.stringify(payloadEnvio),
       })
 
       if (!respuesta.ok) throw new Error(`Error HTTP: ${respuesta.status}`)
@@ -339,6 +448,7 @@ function resaltarCoincidencia(texto, query) {
 let indiceSugerenciaActiva = -1
 
 function filtrarSupervisores(texto) {
+  appState.loginIdSupervisorSeleccionado = null
   const dropdown = document.getElementById('sugerencias-usuarios')
   const btnClear = document.getElementById('btn-clear-search')
   const query = (texto || '').trim().toLowerCase()
@@ -425,7 +535,8 @@ function filtrarSupervisores(texto) {
 
 function seleccionarSupervisorSugerido(sup) {
   const input = document.getElementById('login-usuario')
-  input.value = sup.usuario
+  appState.loginIdSupervisorSeleccionado = sup.idSupervisor || null
+  input.value = sup.nombre ? sup.nombre : sup.usuario
   ocultarDropdownSugerencias()
   const btnClear = document.getElementById('btn-clear-search')
   if (btnClear) btnClear.style.display = 'block'
@@ -471,6 +582,7 @@ function actualizarSugerenciaActiva(items) {
 }
 
 function limpiarBuscador() {
+  appState.loginIdSupervisorSeleccionado = null
   const input = document.getElementById('login-usuario')
   input.value = ''
   const btnClear = document.getElementById('btn-clear-search')
@@ -482,15 +594,17 @@ function limpiarBuscador() {
 async function iniciarSesion(e) {
   e.preventDefault()
   const usuario = document.getElementById('login-usuario').value.trim()
+  const idSupervisor = (appState.loginIdSupervisorSeleccionado || '').trim()
   const contrasena = document.getElementById('login-password').value.trim()
 
   mostrarSplashScreen('Autenticando usuario y cargando registros...')
 
   try {
     const res = await llamarAppsScript(
-      { accion: 'login', usuario, contrasena },
+      { accion: 'login', idSupervisor, usuario, contrasena },
       true,
     )
+    appState.loginIdSupervisorSeleccionado = null
     appState.supervisor = res.supervisor
     appState.esAdmin = !!(
       res.esAdmin ||
@@ -501,15 +615,16 @@ async function iniciarSesion(e) {
     )
 
     if (res.supervisores && Array.isArray(res.supervisores)) {
-      appState.supervisoresDisponibles = res.supervisores
-      localStorage.setItem(
-        STORAGE_KEY_SUPERVISORES,
-        JSON.stringify(res.supervisores),
-      )
+      appState.supervisoresGestion = res.supervisores
+    } else {
+      appState.supervisoresGestion = []
     }
 
     appState.practicantes = res.practicantes || []
     appState.feriado = res.feriado || { esFeriado: false }
+    if (res.fechaHoy) {
+      appState.fechaHoy = res.fechaHoy
+    }
     if (res.semanasDisponibles && res.semanasDisponibles.length > 0) {
       appState.semanasDisponibles = res.semanasDisponibles
     } else {
@@ -523,18 +638,27 @@ async function iniciarSesion(e) {
     appState.cacheReporteSemanal[semActual.lunes] = res.practicantes || []
     appState.practicantesReporteSemana = null
     appState.historicoCompletoCargado = false
+    appState.historicoCompletoCargando = false
+    appState.precargaEnCurso = false
+    appState.promesaPrecarga = null
+    appState.promesaHistorico = null
+    appState.recargaVersion++
+    appState.modoSuperAdmin = false
     appState.filtroSupervisor = 'TODOS'
     appState.filtroTextoPracticante = ''
     appState.registrosAuditoria = []
     appState.auditoriaCargada = false
+    appState.gestionUsuarios.cargado = false
+    appState.gestionUsuarios.cargando = false
     appState.borradoresMarcacion = {}
+    appState.calendar = crearEstadoInicialCalendario(appState.fechaHoy)
     appState.tabActual = appState.esAdmin ? 'resumen' : 'hoy'
 
     localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.supervisor))
 
     const saludoRol = appState.esAdmin ? 'Administrador/a' : 'Supervisor/a'
     mostrarToast(
-      `¡Bienvenido/a (${saludoRol}), ${res.supervisor.usuario}!`,
+      `¡Bienvenido/a (${saludoRol}), ${res.supervisor.nombre || res.supervisor.usuario}!`,
       'success',
     )
     mostrarDashboard()
@@ -555,18 +679,40 @@ function cerrarSesion() {
   mostrarSplashScreen('Cerrando sesión...')
   appState.supervisor = null
   appState.esAdmin = false
+  appState.modoSuperAdmin = false
+  appState.cambiandoModoSuperAdmin = false
+  appState.supervisoresGestion = []
   appState.filtroSupervisor = 'TODOS'
   appState.filtroTextoPracticante = ''
   appState.practicantes = []
   appState.registrosAuditoria = []
   appState.auditoriaCargada = false
+  appState.loginIdSupervisorSeleccionado = null
+  appState.gestionUsuarios = {
+    cargado: false,
+    cargando: false,
+    administradores: [],
+    otrosUsuarios: [],
+    practicantes: [],
+    oficinasDisponibles: [],
+    filtroGrupo: 'TODOS',
+    filtroEstado: 'ACTIVO',
+    filtroOficina: 'TODAS',
+    filtroTexto: '',
+  }
   appState.semanasDisponibles = []
   appState.semanaSeleccionadaLunes = null
   appState.practicantesReporteSemana = null
   appState.cacheReporteSemanal = {}
   appState.precargaEnCurso = false
   appState.historicoCompletoCargado = false
+  appState.historicoCompletoCargando = false
+  appState.promesaPrecarga = null
+  appState.promesaHistorico = null
+  appState.fechaHoy = null
+  appState.recargaVersion++
   appState.borradoresMarcacion = {}
+  appState.calendar = crearEstadoInicialCalendario()
   localStorage.removeItem(STORAGE_KEY_USER)
   configurarInterfazSegunRol()
   mostrarLogin()
@@ -576,41 +722,61 @@ function cerrarSesion() {
   mostrarToast('Sesión cerrada.', 'warning')
 }
 
-async function recargarDatos() {
+async function recargarDatos(opciones = {}) {
   if (!appState.supervisor) return
+  const silencioso = !!(opciones && opciones.silencioso)
+  const sinLoading = !!(opciones && opciones.sinLoading)
+  const versionActual = ++appState.recargaVersion
+
   try {
     // 1. Vaciar exhaustivamente la caché y estados en memoria para garantizar datos 100% frescos desde Sheets
     appState.cacheReporteSemanal = {}
     appState.practicantesReporteSemana = null
     appState.registrosAuditoria = []
     appState.auditoriaCargada = false
+    appState.gestionUsuarios.cargado = false
     appState.historicoCompletoCargado = false
     appState.historicoCompletoCargando = false
     appState.precargaEnCurso = false
+    appState.promesaPrecarga = null
+    appState.promesaHistorico = null
     appState.pendienteAnular = null
     appState.pendienteIncidencia = null
 
-    // 2. Consultar Sheets de forma limpia
+    // 2. Consultar Sheets de forma limpia (siempre TODOS para renovar toda la información del usuario activo)
     const res = await llamarAppsScript(
       {
         accion: 'recargar',
-        usuario: appState.supervisor.usuario,
-        filtroSupervisor: appState.esAdmin ? appState.filtroSupervisor : '',
+        usuario: obtenerIdentificadorSupervisorActual(),
+        filtroSupervisor: appState.esAdmin ? 'TODOS' : '',
       },
-      true,
+      !sinLoading,
     )
+    if (versionActual !== appState.recargaVersion) return
+
     appState.practicantes = res.practicantes || []
     appState.feriado = res.feriado || { esFeriado: false }
+    if (res.fechaHoy) {
+      appState.fechaHoy = res.fechaHoy
+      if (appState.calendar && appState.calendar.presetActivo === 'SEMANA') {
+        const semHoySrv = obtenerRangoSemanaActualCalendario(appState.fechaHoy)
+        appState.calendar.fechaInicio = semHoySrv.inicio
+        appState.calendar.fechaFin = semHoySrv.fin
+        appState.calendar.currentYear = semHoySrv.currentYear
+        appState.calendar.currentMonth = semHoySrv.currentMonth
+      }
+    }
     if (res.supervisor) {
       appState.supervisor = res.supervisor
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.supervisor))
     }
+    if (typeof res.modoSuperAdmin === 'boolean') {
+      appState.modoSuperAdmin = res.modoSuperAdmin && esElegibleSuperAdmin()
+    }
     if (res.supervisores && Array.isArray(res.supervisores)) {
-      appState.supervisoresDisponibles = res.supervisores
-      localStorage.setItem(
-        STORAGE_KEY_SUPERVISORES,
-        JSON.stringify(res.supervisores),
-      )
+      appState.supervisoresGestion = res.supervisores
+    } else {
+      appState.supervisoresGestion = []
     }
     actualizarUsuarioTopbar()
     if (res.semanasDisponibles && res.semanasDisponibles.length > 0) {
@@ -643,13 +809,151 @@ async function recargarDatos() {
       cambiarTab(tabDestino)
     }
 
-    mostrarToast('Datos sincronizados con éxito.', 'success')
+    if (!silencioso) {
+      mostrarToast('Datos sincronizados con éxito.', 'success')
+    }
 
     // 4. Disparar precarga silenciosa de las últimas 12 semanas en segundo plano
     iniciarPrecargaSemanasRecientes()
   } catch (err) {
-    mostrarToast(err.message || 'Error al sincronizar con Sheets', 'error')
+    if (!silencioso) {
+      mostrarToast(err.message || 'Error al sincronizar con Sheets', 'error')
+    } else {
+      throw err
+    }
   }
+}
+
+/**
+ * Devuelve el identificador único del supervisor logueado (priorizando siempre ID_Supervisor)
+ */
+function obtenerIdentificadorSupervisorActual() {
+  if (!appState.supervisor) return ''
+  return String(
+    appState.supervisor.idSupervisor || appState.supervisor.usuario || '',
+  ).trim()
+}
+
+/**
+ * Normaliza el nombre de oficina para comparaciones consistentes (sin tildes ni diferencias de mayúsculas)
+ */
+function normalizarOficinaJS(oficina) {
+  if (!oficina && oficina !== 0) return ''
+  return String(oficina)
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+}
+
+/**
+ * Verifica si el usuario logueado es elegible para activar el Modo Super Administrador
+ * (Rol Administrador + Oficina "Innovación y Desarrollo")
+ */
+function esElegibleSuperAdmin() {
+  return !!(
+    appState.esAdmin &&
+    appState.supervisor &&
+    normalizarOficinaJS(appState.supervisor.oficina) ===
+      OFICINA_SUPER_ADMIN_NORM
+  )
+}
+
+/**
+ * Sincroniza visualmente el tag ADMIN / SUPER ADMIN y la etiqueta de oficina en la topbar
+ */
+function actualizarBadgeAdminYOficina() {
+  const badgeAdmin = document.getElementById('badge-rol-admin')
+  const elOficina = document.getElementById('label-oficina')
+  const superActivo = !!(appState.modoSuperAdmin && esElegibleSuperAdmin())
+
+  if (badgeAdmin) {
+    badgeAdmin.textContent = superActivo ? 'SUPER ADMIN' : 'ADMIN'
+    if (superActivo) {
+      badgeAdmin.classList.add('super-admin-activo')
+    } else {
+      badgeAdmin.classList.remove('super-admin-activo')
+    }
+  }
+
+  if (elOficina && appState.supervisor) {
+    elOficina.textContent = superActivo
+      ? 'Todas las Oficinas'
+      : appState.supervisor.oficina || 'Innovación y Desarrollo'
+  }
+}
+
+/**
+ * Activa o desactiva el Modo Super Administrador (exclusivo para Admin de Innovación y Desarrollo).
+ * Para cualquier otro usuario no ejecuta ninguna acción.
+ */
+async function toggleModoSuperAdmin() {
+  if (!esElegibleSuperAdmin() || appState.cambiandoModoSuperAdmin) return
+
+  const modoAnterior = !!appState.modoSuperAdmin
+  const nuevoModo = !modoAnterior
+
+  appState.cambiandoModoSuperAdmin = true
+  appState.modoSuperAdmin = nuevoModo
+
+  mostrarSplashScreen(
+    nuevoModo
+      ? 'Activando modo Super Administrador y cargando todas las oficinas...'
+      : 'Volviendo a la vista de Innovación y Desarrollo...',
+  )
+
+  // Reiniciar filtros cruzados para evitar inconsistencias entre oficinas
+  appState.filtroSupervisor = 'TODOS'
+  appState.filtroTextoPracticante = ''
+  const inputBusqueda = document.getElementById('input-busqueda-practicante')
+  if (inputBusqueda) inputBusqueda.value = ''
+  const btnLimpiarP = document.getElementById('btn-limpiar-busqueda-p')
+  if (btnLimpiarP) btnLimpiarP.style.display = 'none'
+  appState.calendar.filtroSede = 'TODAS'
+  appState.calendar.drilldownPracticanteId = null
+  appState.calendar.drilldownPracticanteNombre = ''
+
+  try {
+    await recargarDatos({ silencioso: true, sinLoading: true })
+    actualizarBadgeAdminYOficina()
+    mostrarToast(
+      appState.modoSuperAdmin
+        ? 'Modo Super Administrador activado: viendo todas las oficinas.'
+        : 'Modo Super Administrador desactivado: mostrando Innovación y Desarrollo.',
+      'success',
+    )
+  } catch (err) {
+    appState.modoSuperAdmin = modoAnterior
+    actualizarBadgeAdminYOficina()
+    mostrarToast(
+      err.message || 'No se pudo cambiar el modo de visualización.',
+      'error',
+    )
+  } finally {
+    appState.cambiandoModoSuperAdmin = false
+    ocultarSplashScreen(350)
+  }
+}
+
+/**
+ * Devuelve los supervisores visibles según el rol/oficina (o todas las oficinas en Modo Super Admin)
+ */
+function obtenerSupervisoresDeMiOficina() {
+  const fuente =
+    Array.isArray(appState.supervisoresGestion) &&
+    appState.supervisoresGestion.length > 0
+      ? appState.supervisoresGestion
+      : appState.supervisoresDisponibles || []
+
+  if (!appState.supervisor) return []
+  if (appState.modoSuperAdmin && esElegibleSuperAdmin()) {
+    return fuente
+  }
+  const miOfiNorm = normalizarOficinaJS(appState.supervisor.oficina)
+  if (!miOfiNorm) return []
+
+  return fuente.filter((s) => normalizarOficinaJS(s.oficina) === miOfiNorm)
 }
 
 /**
@@ -660,13 +964,14 @@ function obtenerNombreSupervisorActual() {
   if (appState.supervisor.nombre && appState.supervisor.nombre.trim()) {
     return appState.supervisor.nombre.trim()
   }
-  if (
-    Array.isArray(appState.supervisoresDisponibles) &&
-    appState.supervisoresDisponibles.length > 0
-  ) {
+  const listaBusqueda = [
+    ...(appState.supervisoresGestion || []),
+    ...(appState.supervisoresDisponibles || []),
+  ]
+  if (listaBusqueda.length > 0) {
     const sId = (appState.supervisor.idSupervisor || '').toLowerCase()
     const sUser = (appState.supervisor.usuario || '').toLowerCase()
-    const match = appState.supervisoresDisponibles.find(
+    const match = listaBusqueda.find(
       (s) =>
         (s.idSupervisor && String(s.idSupervisor).toLowerCase() === sId) ||
         (s.usuario && String(s.usuario).toLowerCase() === sUser),
@@ -698,8 +1003,11 @@ function actualizarUsuarioTopbar() {
   }
   if (elOficina) {
     elOficina.textContent =
-      appState.supervisor.oficina || 'Innovación y Desarrollo'
+      appState.modoSuperAdmin && esElegibleSuperAdmin()
+        ? 'Todas las Oficinas'
+        : appState.supervisor.oficina || 'Innovación y Desarrollo'
   }
+  actualizarBadgeAdminYOficina()
 }
 
 function mostrarLogin() {
@@ -735,6 +1043,7 @@ function configurarInterfazSegunRol() {
 
   const tabResumen = document.getElementById('tab-btn-resumen')
   const tabCalendario = document.getElementById('tab-btn-calendario')
+  const tabUsuarios = document.getElementById('tab-btn-usuarios')
   const badgeAdmin = document.getElementById('badge-rol-admin')
   const filterBar = document.getElementById('admin-filter-bar')
   const thSupervisor = document.getElementById('th-col-supervisor')
@@ -742,9 +1051,14 @@ function configurarInterfazSegunRol() {
   if (esAdmin) {
     if (tabResumen) tabResumen.classList.remove('hidden')
     if (tabCalendario) tabCalendario.classList.remove('hidden')
+    if (tabUsuarios) tabUsuarios.classList.remove('hidden')
     if (badgeAdmin) badgeAdmin.classList.remove('hidden')
+    actualizarBadgeAdminYOficina()
     if (filterBar) {
-      if (appState.tabActual !== 'resumen') {
+      if (
+        appState.tabActual !== 'resumen' &&
+        appState.tabActual !== 'usuarios'
+      ) {
         filterBar.classList.remove('hidden')
       } else {
         filterBar.classList.add('hidden')
@@ -755,41 +1069,171 @@ function configurarInterfazSegunRol() {
   } else {
     if (tabResumen) tabResumen.classList.add('hidden')
     if (tabCalendario) tabCalendario.classList.add('hidden')
+    if (tabUsuarios) tabUsuarios.classList.add('hidden')
     if (badgeAdmin) badgeAdmin.classList.add('hidden')
     if (filterBar) filterBar.classList.add('hidden')
     if (thSupervisor) thSupervisor.classList.add('hidden')
   }
 }
 
+function contarPracticantesDeSupervisor(sup) {
+  const lista = appState.practicantes || []
+  if (!sup || lista.length === 0) return 0
+
+  const sId = String(sup.idSupervisor || sup.usuario || '')
+    .trim()
+    .toLowerCase()
+  const sUser = String(sup.usuario || '')
+    .trim()
+    .toLowerCase()
+  const sNom = String(sup.nombre || sup.usuario || '')
+    .trim()
+    .toLowerCase()
+
+  return lista.filter((p) => {
+    const pSup = String(p.supervisor || '')
+      .trim()
+      .toLowerCase()
+    const pNom = String(p.supervisorNombre || '')
+      .trim()
+      .toLowerCase()
+    const pAsig = String(p.supervisorAsignado || '')
+      .trim()
+      .toLowerCase()
+    return (
+      (sId && (pSup === sId || pAsig === sId)) ||
+      (sUser && (pSup === sUser || pAsig === sUser)) ||
+      (sNom && (pNom === sNom || pAsig === sNom || pSup === sNom))
+    )
+  }).length
+}
+
+function toggleDropdownSupervisores(e) {
+  if (e) e.stopPropagation()
+  const container = document.getElementById('dropdown-filtro-supervisor')
+  const menu = document.getElementById('menu-filtro-supervisor')
+  const trigger = document.getElementById('btn-filtro-supervisor')
+  if (!container || !menu) return
+
+  const isOpen = container.classList.contains('open')
+  if (isOpen) {
+    cerrarDropdownSupervisores()
+  } else {
+    container.classList.add('open')
+    menu.classList.remove('hidden')
+    if (trigger) trigger.setAttribute('aria-expanded', 'true')
+  }
+}
+
+function cerrarDropdownSupervisores() {
+  const container = document.getElementById('dropdown-filtro-supervisor')
+  const menu = document.getElementById('menu-filtro-supervisor')
+  const trigger = document.getElementById('btn-filtro-supervisor')
+  if (container) container.classList.remove('open')
+  if (menu) menu.classList.add('hidden')
+  if (trigger) trigger.setAttribute('aria-expanded', 'false')
+}
+
+document.addEventListener('click', (e) => {
+  const container = document.getElementById('dropdown-filtro-supervisor')
+  if (container && !container.contains(e.target)) {
+    cerrarDropdownSupervisores()
+  }
+})
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    cerrarDropdownSupervisores()
+  }
+})
+
 function poblarSelectorFiltroSupervisores() {
-  const select = document.getElementById('select-filtro-supervisor')
-  if (!select) return
+  const menu = document.getElementById('menu-filtro-supervisor')
+  const label = document.getElementById('label-filtro-supervisor')
+  if (!menu) return
 
   const valorPrevio = appState.filtroSupervisor || 'TODOS'
-  select.innerHTML = '<option value="TODOS">Todos los Supervisores</option>'
+  const supervisores = obtenerSupervisoresDeMiOficina()
+  const totalPracticantes = (appState.practicantes || []).length
 
-  const supervisores = appState.supervisoresDisponibles || []
+  menu.innerHTML = ''
+
+  // Opción "Todos los Supervisores"
+  const itemTodos = document.createElement('div')
+  const todosActivo = valorPrevio === 'TODOS'
+  itemTodos.className = `custom-dropdown-item sup-has-practicantes ${todosActivo ? 'active' : ''}`
+  itemTodos.setAttribute('role', 'option')
+  itemTodos.setAttribute('aria-selected', todosActivo ? 'true' : 'false')
+  itemTodos.innerHTML = `
+    <div class="sup-dropdown-item-left">
+      <span class="sup-dropdown-item-name">Todos los Supervisores</span>
+    </div>
+    <div class="sup-dropdown-item-right">
+      ${totalPracticantes > 0 ? `<span class="sup-count-pill" title="${totalPracticantes} practicantes activos">${totalPracticantes}</span>` : ''}
+      ${todosActivo ? '<span class="item-check-icon">✓</span>' : ''}
+    </div>
+  `
+  itemTodos.onclick = (e) => {
+    e.stopPropagation()
+    cerrarDropdownSupervisores()
+    cambiarFiltroSupervisor('TODOS')
+  }
+  menu.appendChild(itemTodos)
+
+  let textoSeleccionado = 'Todos los Supervisores'
+
   supervisores.forEach((s) => {
-    const opt = document.createElement('option')
-    opt.value = s.idSupervisor || s.usuario
-    opt.textContent = `${s.nombre || s.usuario} (${s.oficina || 'General'})`
-    select.appendChild(opt)
+    const val = s.idSupervisor || s.usuario
+    const nombre = s.nombre || s.usuario
+    const oficina = s.oficina || 'General'
+    const cantidad = contarPracticantesDeSupervisor(s)
+    const tienePracticantes = cantidad > 0
+    const esActivo = val === valorPrevio
+
+    if (esActivo) {
+      textoSeleccionado = `${nombre} (${oficina})`
+    }
+
+    const item = document.createElement('div')
+    item.className = `custom-dropdown-item ${tienePracticantes ? 'sup-has-practicantes' : 'sup-no-practicantes'} ${esActivo ? 'active' : ''}`
+    item.setAttribute('role', 'option')
+    item.setAttribute('aria-selected', esActivo ? 'true' : 'false')
+    item.title = tienePracticantes
+      ? `${nombre} (${oficina}) — ${cantidad} ${cantidad === 1 ? 'practicante' : 'practicantes'}`
+      : `${nombre} (${oficina}) — Sin practicantes asignados`
+
+    item.innerHTML = `
+      <div class="sup-dropdown-item-left">
+        <span class="sup-dropdown-item-name">${nombre}</span>
+        <span class="sup-dropdown-item-office">(${oficina})</span>
+      </div>
+      <div class="sup-dropdown-item-right">
+        ${tienePracticantes ? `<span class="sup-count-pill" title="${cantidad} ${cantidad === 1 ? 'practicante' : 'practicantes'}">${cantidad}</span>` : ''}
+        ${esActivo ? '<span class="item-check-icon">✓</span>' : ''}
+      </div>
+    `
+    item.onclick = (e) => {
+      e.stopPropagation()
+      cerrarDropdownSupervisores()
+      cambiarFiltroSupervisor(val)
+    }
+    menu.appendChild(item)
   })
 
-  select.value = valorPrevio
+  if (label) {
+    label.textContent = textoSeleccionado
+  }
 }
 
 function cambiarFiltroSupervisor(nuevoFiltro) {
   appState.filtroSupervisor = nuevoFiltro || 'TODOS'
-  const select = document.getElementById('select-filtro-supervisor')
-  if (select && select.value !== appState.filtroSupervisor) {
-    select.value = appState.filtroSupervisor
-  }
+  cerrarDropdownSupervisores()
+  poblarSelectorFiltroSupervisores()
 
   if (appState.filtroSupervisor === 'TODOS') {
     mostrarToast('Mostrando todos los supervisores', 'info')
   } else {
-    const supObj = (appState.supervisoresDisponibles || []).find(
+    const supObj = obtenerSupervisoresDeMiOficina().find(
       (s) =>
         s.idSupervisor === appState.filtroSupervisor ||
         s.usuario === appState.filtroSupervisor,
@@ -894,6 +1338,16 @@ function formatearMinutos(mins) {
   const h = Math.floor(abs / 60)
   const m = abs % 60
   return `${mins < 0 ? '-' : ''}${h}h ${m < 10 ? '0' : ''}${m}m`
+}
+
+function formatearMinutosHHMM(mins) {
+  if (mins === undefined || mins === null || isNaN(mins)) return '00:00'
+  const abs = Math.abs(Math.round(mins))
+  const h = Math.floor(abs / 60)
+  const m = abs % 60
+  const strH = h < 10 ? '0' + h : '' + h
+  const strM = m < 10 ? '0' + m : '' + m
+  return `${mins < 0 ? '-' : ''}${strH}:${strM}`
 }
 
 // Cálculo blindado con regex para cualquier string o formato de hora
@@ -1189,7 +1643,7 @@ function actualizarDesgloseSemanalEnMemoria(
       diaObj.horaSalidaReal =
         datos.hora || new Date().toLocaleTimeString('es-PE', { hour12: false })
       diaObj.minutos = datos.minutosSesion || 0
-      diaObj.horasFormateadas = formatearMinutos(diaObj.minutos)
+      diaObj.horasFormateadas = formatearMinutosHHMM(diaObj.minutos)
       diaObj.cumplioMeta = diaObj.minutos >= metaDiariaMin
     } else if (tipoAccion === 'ANULAR_SALIDA') {
       const horaEntrada =
@@ -1219,7 +1673,7 @@ function actualizarDesgloseSemanalEnMemoria(
         datos.tipo === 'PERMISO'
       diaObj.estado = esPermiso ? 'PERMISO_COMPUTADO' : 'FALTA'
       diaObj.minutos = esPermiso ? metaDiariaMin : 0
-      diaObj.horasFormateadas = formatearMinutos(diaObj.minutos)
+      diaObj.horasFormateadas = formatearMinutosHHMM(diaObj.minutos)
       diaObj.horaEntradaReal = null
       diaObj.horaSalidaReal = null
       diaObj.puntualidad = null
@@ -1862,20 +2316,36 @@ async function seleccionarSemana(fechaLunes) {
     return
   }
 
+  // Si la precarga de las últimas 12 semanas está en curso, esperar a que termine antes de disparar histórico
+  if (appState.precargaEnCurso && appState.promesaPrecarga) {
+    await appState.promesaPrecarga
+    if (appState.cacheReporteSemanal[fechaLunes]) {
+      appState.practicantesReporteSemana =
+        appState.cacheReporteSemanal[fechaLunes]
+      renderizarPanelReporte()
+      poblarSelectorSemanas()
+      actualizarEstadoBotonesNavegacion()
+      return
+    }
+  }
+
   // 3. Si no está en caché (semana histórica > 12 semanas), cargar todo el archivo histórico restante del supervisor de una sola vez
+  const versionSeleccion = appState.recargaVersion
   mostrarLoading('Descargando archivo histórico completo...')
   try {
     const res = await llamarAppsScript(
       {
         accion: 'obtener_reporte_historico_completo',
-        usuario: appState.supervisor.usuario,
-        filtroSupervisor: appState.esAdmin ? appState.filtroSupervisor : '',
+        usuario: obtenerIdentificadorSupervisorActual(),
+        filtroSupervisor: appState.esAdmin ? 'TODOS' : '',
         excluirFechasLunes: Object.keys(appState.cacheReporteSemanal),
       },
       false,
     )
 
     ocultarLoading()
+
+    if (versionSeleccion !== appState.recargaVersion) return
 
     if (res && res.success) {
       if (res.semanas) {
@@ -1916,6 +2386,11 @@ async function iniciarPrecargaSemanasRecientes() {
     return
   }
 
+  // Evitar precargas duplicadas en paralelo para la misma versión de sesión/recarga
+  if (appState.precargaEnCurso && appState.promesaPrecarga) {
+    return appState.promesaPrecarga
+  }
+
   // Tomar hasta las últimas 12 semanas (~3 meses)
   const limiteSemanas = appState.semanasDisponibles.slice(0, 12)
   const fechasLunesAPedir = limiteSemanas
@@ -1926,29 +2401,46 @@ async function iniciarPrecargaSemanasRecientes() {
     return
   }
 
+  const versionPrecarga = appState.recargaVersion
   appState.precargaEnCurso = true
   actualizarEstadoBotonesNavegacion()
 
-  try {
-    const res = await llamarAppsScript(
-      {
-        accion: 'obtener_reporte_lote_semanas',
-        usuario: appState.supervisor.usuario,
-        filtroSupervisor: appState.esAdmin ? appState.filtroSupervisor : '',
-        fechasLunes: fechasLunesAPedir,
-      },
-      false,
-    )
+  const tarea = (async () => {
+    try {
+      const res = await llamarAppsScript(
+        {
+          accion: 'obtener_reporte_lote_semanas',
+          usuario: obtenerIdentificadorSupervisorActual(),
+          filtroSupervisor: appState.esAdmin ? 'TODOS' : '',
+          fechasLunes: fechasLunesAPedir,
+        },
+        false,
+      )
 
-    if (res && res.success && res.semanas) {
-      Object.assign(appState.cacheReporteSemanal, res.semanas)
+      if (
+        versionPrecarga === appState.recargaVersion &&
+        res &&
+        res.success &&
+        res.semanas
+      ) {
+        Object.assign(appState.cacheReporteSemanal, res.semanas)
+        if (appState.tabActual === 'calendario' && appState.esAdmin) {
+          renderizarPanelCalendario()
+        }
+      }
+    } catch (err) {
+      console.warn('Fallo silencioso al precargar lote de semanas:', err)
+    } finally {
+      if (versionPrecarga === appState.recargaVersion) {
+        appState.precargaEnCurso = false
+        appState.promesaPrecarga = null
+        actualizarEstadoBotonesNavegacion()
+      }
     }
-  } catch (err) {
-    console.warn('Fallo silencioso al precargar lote de semanas:', err)
-  } finally {
-    appState.precargaEnCurso = false
-    actualizarEstadoBotonesNavegacion()
-  }
+  })()
+
+  appState.promesaPrecarga = tarea
+  return tarea
 }
 
 function navegarSemana(delta) {
@@ -2131,9 +2623,12 @@ function renderizarPanelReporte() {
     sumaMetasEquipo += metaSemanalMin
 
     let celdasDiasHtml = ''
+    const hoyISO = obtenerFechaHoyISO()
+    const idEscapado = escaparAttrJS(p.idPracticante || p.usuario)
     if (p.desgloseSemanal && p.desgloseSemanal.length > 0) {
       celdasDiasHtml = p.desgloseSemanal
         .map((d) => {
+          const fechaEscapada = escaparAttrJS(d.fecha)
           const punt = obtenerPuntualidad(d, p, 5)
           let tagPuntHtml = ''
           let claseDotPunt = 'dot-verde'
@@ -2153,11 +2648,11 @@ function renderizarPanelReporte() {
                   : 'dot-rojo'
             const titlePunt =
               punt.nivel === 'naranja'
-                ? `Ingresó dentro del margen de tolerancia (${punt.minutosTarde}m)`
+                ? `Ingresó dentro del margen de tolerancia (${punt.minutosTarde}m) — Clic para ver detalle o editar`
                 : punt.nivel === 'rojo'
-                  ? `Llegó tarde (${punt.minutosTarde}m)`
-                  : 'Llegó a tiempo'
-            tagPuntHtml = `<span class="tag-puntualidad ${clasePunt}" title="${titlePunt}">${punt.texto}</span>`
+                  ? `Llegó tarde (${punt.minutosTarde}m) — Clic para ver detalle o editar`
+                  : 'Llegó a tiempo — Clic para ver detalle o editar'
+            tagPuntHtml = `<button type="button" class="tag-puntualidad tag-btn-interactivo ${clasePunt}" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="${titlePunt}">${punt.texto}</button>`
           }
 
           // ========================================================
@@ -2263,16 +2758,19 @@ function renderizarPanelReporte() {
           }
 
           // ========================================================
-          // VISTA 1: RESUMEN Y PUNTUALIDAD (VISTA ORIGINAL)
+          // VISTA 1: RESUMEN Y PUNTUALIDAD (TAGS INTERACTIVOS)
           // ========================================================
           if (d.estado === 'COMPLETADO') {
             const cumplioMeta = (d.minutos || 0) >= metaDiariaMin
             const claseTiempo = cumplioMeta ? 'cumplido' : 'no-cumplido'
+            const tagBotonCompletado =
+              tagPuntHtml ||
+              `<button type="button" class="cell-pill cell-completed tag-btn-interactivo" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="Jornada registrada — Clic para ver detalle o editar">Registrado</button>`
             return `
               <td>
                 <div class="celda-dia-stack">
-                  ${tagPuntHtml}
-                  <span class="tiempo-dia ${claseTiempo}">${d.horasFormateadas || formatearMinutos(d.minutos)}</span>
+                  ${tagBotonCompletado}
+                  <span class="tiempo-dia ${claseTiempo}">${formatearMinutosHHMM(d.minutos || 0)}</span>
                 </div>
               </td>
             `
@@ -2289,11 +2787,13 @@ function renderizarPanelReporte() {
                 d.minutos = minutosEnCurso
               }
             }
+            const tagBotonEnCurso = tagPuntHtml
+              ? `${tagPuntHtml}<span class="cell-pill cell-current">En curso (${formatearMinutosHHMM(minutosEnCurso)})</span>`
+              : `<button type="button" class="cell-pill cell-current tag-btn-interactivo" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="Jornada en curso — Clic para ver detalle o editar">En curso (${formatearMinutosHHMM(minutosEnCurso)})</button>`
             return `
               <td>
                 <div class="celda-dia-stack">
-                  ${tagPuntHtml}
-                  <span class="cell-pill cell-current">En curso (${formatearMinutos(minutosEnCurso)})</span>
+                  ${tagBotonEnCurso}
                 </div>
               </td>
             `
@@ -2301,8 +2801,8 @@ function renderizarPanelReporte() {
             return `
               <td>
                 <div class="celda-dia-stack">
-                  <span class="cell-pill cell-holiday">Feriado</span>
-                  <span class="tiempo-dia cumplido">${formatearMinutos(d.minutos)}</span>
+                  <button type="button" class="cell-pill cell-holiday tag-btn-interactivo" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="Día feriado — Clic para ver detalle o editar">Feriado</button>
+                  <span class="tiempo-dia cumplido">${formatearMinutosHHMM(d.minutos || 0)}</span>
                 </div>
               </td>
             `
@@ -2310,8 +2810,8 @@ function renderizarPanelReporte() {
             return `
               <td>
                 <div class="celda-dia-stack">
-                  <span class="cell-pill cell-completed">Permiso</span>
-                  <span class="tiempo-dia cumplido">${formatearMinutos(d.minutos)}</span>
+                  <button type="button" class="cell-pill cell-completed tag-btn-interactivo" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="Permiso autorizado — Clic para ver detalle o editar">Permiso</button>
+                  <span class="tiempo-dia cumplido">${formatearMinutosHHMM(d.minutos || 0)}</span>
                 </div>
               </td>
             `
@@ -2319,8 +2819,19 @@ function renderizarPanelReporte() {
             return `
               <td>
                 <div class="celda-dia-stack">
-                  <span class="cell-pill cell-incident">Falta</span>
-                  <span class="tiempo-dia no-cumplido">0h 00m</span>
+                  <button type="button" class="cell-pill cell-incident tag-btn-interactivo" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="Falta registrada — Clic para ver detalle o editar">Falta</button>
+                  <span class="tiempo-dia no-cumplido">00:00</span>
+                </div>
+              </td>
+            `
+          } else if (
+            d.estado === 'NO_REGISTRADO' ||
+            (d.fecha && d.fecha < hoyISO)
+          ) {
+            return `
+              <td>
+                <div class="celda-dia-stack">
+                  <button type="button" class="tag-puntualidad tag-sin-registro tag-btn-interactivo" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="Sin registro — Clic para registrar entrada o salida">Sin registro</button>
                 </div>
               </td>
             `
@@ -2383,6 +2894,16 @@ function renderizarPanelReporte() {
 function renderizarPanelResumen() {
   if (!appState.esAdmin) return
 
+  const elResumenOficina = document.getElementById('resumen-subtitulo-oficina')
+  if (elResumenOficina) {
+    if (appState.modoSuperAdmin && esElegibleSuperAdmin()) {
+      elResumenOficina.textContent =
+        'Vista Global (Super Administrador) — Todas las oficinas activas.'
+    } else if (appState.supervisor?.oficina) {
+      elResumenOficina.textContent = `Métricas de asistencia, balance semanal y distribución operativa — Oficina: ${appState.supervisor.oficina}.`
+    }
+  }
+
   const practicantesHoy = appState.practicantes || []
   const practicantesSemana =
     appState.practicantesReporteSemana &&
@@ -2433,12 +2954,12 @@ function renderizarTarjetasSupervisores(practicantesHoy, practicantesSemana) {
   if (!gridContainer) return
 
   gridContainer.innerHTML = ''
-  const supervisores = appState.supervisoresDisponibles || []
+  const supervisores = obtenerSupervisoresDeMiOficina()
 
   if (supervisores.length === 0) {
     gridContainer.innerHTML = `
       <div style="grid-column: 1 / -1; text-align: center; padding: 36px; background: white; border-radius: var(--radius-lg); border: 1px dashed var(--slate-300); color: var(--slate-400);">
-        No hay supervisores disponibles en la lista sincronizada.
+        No hay usuarios supervisores activos registrados en tu oficina.
       </div>
     `
     return
@@ -2521,7 +3042,7 @@ function renderizarTarjetasSupervisores(practicantesHoy, practicantesSemana) {
             <div class="supervisor-sub-text">${sup.oficina || 'General'} • @${sup.usuario}</div>
           </div>
         </div>
-        ${sup.esAdmin ? '<span class="badge-role-admin" style="font-size: 0.65rem;">ADMIN</span>' : ''}
+        ${sup.esAdmin ? '<span class="badge-role-admin" style="font-size: 0.65rem;">ADMIN</span>' : `<span class="badge-role-usuario">${sup.rol || 'Supervisor'}</span>`}
       </div>
 
       <div class="supervisor-stats-grid">
@@ -2987,44 +3508,207 @@ function obtenerFechaHoyISO() {
  * Se dispara una sola vez cuando el administrador consulta cualquier mes no precargado
  */
 async function asegurarHistoricoCompleto() {
-  if (appState.historicoCompletoCargado || appState.historicoCompletoCargando)
-    return
+  if (appState.historicoCompletoCargado) return
+  if (appState.historicoCompletoCargando && appState.promesaHistorico) {
+    return appState.promesaHistorico
+  }
 
+  // Si todavía está corriendo la precarga de las 12 semanas recientes, esperarla primero
+  if (appState.precargaEnCurso && appState.promesaPrecarga) {
+    await appState.promesaPrecarga
+    if (appState.historicoCompletoCargado) return
+  }
+
+  const versionHistorico = appState.recargaVersion
   appState.historicoCompletoCargando = true
   const spinnerCal = document.getElementById('cal-loading-spinner')
   if (spinnerCal) spinnerCal.classList.remove('hidden')
   mostrarLoading('Cargando archivo histórico completo de asistencias...')
 
-  try {
-    const usuarioSup =
-      appState.supervisor?.idSupervisor || appState.supervisor?.usuario || ''
-    const res = await llamarAppsScript(
-      {
-        accion: 'obtener_reporte_historico_completo',
-        usuario: usuarioSup,
-        filtroSupervisor: appState.esAdmin ? appState.filtroSupervisor : '',
-        excluirFechasLunes: Object.keys(appState.cacheReporteSemanal || {}),
-      },
-      false,
-    )
+  const tareaHistorico = (async () => {
+    try {
+      const usuarioSup =
+        appState.supervisor?.idSupervisor || appState.supervisor?.usuario || ''
+      const res = await llamarAppsScript(
+        {
+          accion: 'obtener_reporte_historico_completo',
+          usuario: usuarioSup,
+          filtroSupervisor: appState.esAdmin ? 'TODOS' : '',
+          excluirFechasLunes: Object.keys(appState.cacheReporteSemanal || {}),
+        },
+        false,
+      )
 
-    if (res && res.success) {
-      if (res.semanas) {
-        Object.assign(appState.cacheReporteSemanal, res.semanas)
+      if (versionHistorico !== appState.recargaVersion) return
+
+      if (res && res.success) {
+        if (res.semanas) {
+          Object.assign(appState.cacheReporteSemanal, res.semanas)
+        }
+        if (res.semanasDisponibles && res.semanasDisponibles.length > 0) {
+          appState.semanasDisponibles = res.semanasDisponibles
+        }
+        appState.historicoCompletoCargado = true
+        mostrarToast('Archivo histórico completo cargado.', 'success')
       }
-      if (res.semanasDisponibles && res.semanasDisponibles.length > 0) {
-        appState.semanasDisponibles = res.semanasDisponibles
+    } catch (err) {
+      if (versionHistorico !== appState.recargaVersion) return
+      console.error('Error al cargar archivo histórico:', err)
+      mostrarToast('No se pudo cargar todo el archivo histórico.', 'warning')
+    } finally {
+      ocultarLoading()
+      if (spinnerCal) spinnerCal.classList.add('hidden')
+      if (versionHistorico === appState.recargaVersion) {
+        appState.historicoCompletoCargando = false
+        appState.promesaHistorico = null
       }
-      appState.historicoCompletoCargado = true
-      mostrarToast('Archivo histórico completo cargado.', 'success')
     }
-  } catch (err) {
-    console.error('Error al cargar archivo histórico:', err)
-    mostrarToast('No se pudo cargar todo el archivo histórico.', 'warning')
-  } finally {
-    ocultarLoading()
-    appState.historicoCompletoCargando = false
-    if (spinnerCal) spinnerCal.classList.add('hidden')
+  })()
+
+  appState.promesaHistorico = tareaHistorico
+  return tareaHistorico
+}
+
+const DIAS_CORTOS_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+
+function formatearFechaLocalISO(dateObj) {
+  const y = dateObj.getFullYear()
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0')
+  const d = String(dateObj.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function parsearFechaISOLocal(isoStr) {
+  if (!isoStr || String(isoStr).length < 10) return null
+  const partes = String(isoStr).substring(0, 10).split('-')
+  if (partes.length !== 3) return null
+  return new Date(
+    parseInt(partes[0], 10),
+    parseInt(partes[1], 10) - 1,
+    parseInt(partes[2], 10),
+    12,
+    0,
+    0,
+  )
+}
+
+function formatearFechaCortaDisplay(isoStr) {
+  if (!isoStr || String(isoStr).length < 10) return isoStr || '--'
+  const partes = String(isoStr).substring(0, 10).split('-')
+  return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : isoStr
+}
+
+function formatearNombreDiaFecha(isoStr) {
+  const dt = parsearFechaISOLocal(isoStr)
+  if (!dt) return isoStr || '--'
+  const diaNom = DIAS_CORTOS_ES[dt.getDay()]
+  const diaNum = String(dt.getDate()).padStart(2, '0')
+  const mesNom = MESES_CORTOS[dt.getMonth()]
+  return `${diaNom} ${diaNum} ${mesNom} ${dt.getFullYear()}`
+}
+
+function obtenerRangoMesISO(anio, mesIndex) {
+  const ultimoDia = new Date(anio, mesIndex + 1, 0).getDate()
+  const mesPad = String(mesIndex + 1).padStart(2, '0')
+  return {
+    inicio: `${anio}-${mesPad}-01`,
+    fin: `${anio}-${mesPad}-${String(ultimoDia).padStart(2, '0')}`,
+  }
+}
+
+function obtenerPeriodoActivoCalendario() {
+  const { currentYear, currentMonth, rangoActivo, fechaInicio, fechaFin } =
+    appState.calendar
+  if (rangoActivo && fechaInicio && fechaFin) {
+    const ini = fechaInicio <= fechaFin ? fechaInicio : fechaFin
+    const fin = fechaInicio <= fechaFin ? fechaFin : fechaInicio
+    const etiqueta =
+      ini === fin
+        ? formatearFechaCortaDisplay(ini)
+        : `${formatearFechaCortaDisplay(ini)} – ${formatearFechaCortaDisplay(fin)}`
+    return {
+      inicio: ini,
+      fin: fin,
+      esRangoPersonalizado: true,
+      etiqueta: etiqueta,
+      etiquetaCorta: etiqueta,
+    }
+  }
+  const rangoMes = obtenerRangoMesISO(currentYear, currentMonth)
+  const etiquetaMes = `${MESES_NOMBRES[currentMonth]} ${currentYear}`
+  return {
+    inicio: rangoMes.inicio,
+    fin: rangoMes.fin,
+    esRangoPersonalizado: false,
+    etiqueta: etiquetaMes,
+    etiquetaCorta: etiquetaMes,
+  }
+}
+
+/**
+ * Cuenta los días hábiles (Lunes a Viernes) transcurridos dentro del rango [inicioISO, finISO].
+ * No incluye días futuros ni fines de semana (coherente con Reporte Semanal).
+ */
+function contarDiasHabilesTranscurridos(inicioISO, finISO) {
+  if (!inicioISO || !finISO) return 0
+  const hoyISO = obtenerFechaHoyISO()
+  const limiteFin = finISO < hoyISO ? finISO : hoyISO
+  if (inicioISO > limiteFin) return 0
+
+  const dIni = parsearFechaISOLocal(inicioISO)
+  const dFin = parsearFechaISOLocal(limiteFin)
+  if (!dIni || !dFin) return 0
+
+  let conteo = 0
+  const cursor = new Date(dIni)
+  while (cursor <= dFin) {
+    const dow = cursor.getDay()
+    if (dow >= 1 && dow <= 5) conteo++
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return conteo
+}
+
+/**
+ * Verifica si todas las semanas comprendidas en [inicioISO, finISO] están en caché.
+ * Si falta alguna, descarga el histórico completo una sola vez.
+ */
+async function verificarYCargarHistoricoParaRango(inicioISO, finISO) {
+  if (appState.historicoCompletoCargado) return
+  // Esperar primero si la precarga de las últimas 12 semanas está terminando
+  if (appState.precargaEnCurso && appState.promesaPrecarga) {
+    await appState.promesaPrecarga
+    if (appState.historicoCompletoCargado) return
+  }
+  const dIni = parsearFechaISOLocal(inicioISO)
+  const dFin = parsearFechaISOLocal(finISO)
+  if (!dIni || !dFin) return
+
+  const lunesDeFecha = (dt) => {
+    const copia = new Date(dt)
+    const diaSem = copia.getDay()
+    const diffLunes = copia.getDate() - diaSem + (diaSem === 0 ? -6 : 1)
+    copia.setDate(diffLunes)
+    return formatearFechaLocalISO(copia)
+  }
+
+  let faltaSemana = false
+  const cursor = new Date(dIni)
+  while (cursor <= dFin) {
+    const lunesStr = lunesDeFecha(cursor)
+    if (!appState.cacheReporteSemanal[lunesStr]) {
+      faltaSemana = true
+      break
+    }
+    cursor.setDate(cursor.getDate() + 7)
+  }
+
+  if (!faltaSemana && !appState.cacheReporteSemanal[lunesDeFecha(dFin)]) {
+    faltaSemana = true
+  }
+
+  if (faltaSemana) {
+    await asegurarHistoricoCompleto()
   }
 }
 
@@ -3033,30 +3717,133 @@ async function asegurarHistoricoCompleto() {
  * Si falta alguna, descarga el histórico completo de una sola vez.
  */
 async function verificarYCargarHistoricoParaMes(anio, mesIndex) {
-  if (appState.historicoCompletoCargado) return
+  const { inicio, fin } = obtenerRangoMesISO(anio, mesIndex)
+  await verificarYCargarHistoricoParaRango(inicio, fin)
+}
 
-  const totalDias = new Date(anio, mesIndex + 1, 0).getDate()
-  let faltaSemana = false
+function sincronizarControlesRangoCalendario() {
+  const periodo = obtenerPeriodoActivoCalendario()
+  const inpIni = document.getElementById('filtro-cal-fecha-inicio')
+  const inpFin = document.getElementById('filtro-cal-fecha-fin')
+  if (inpIni && inpIni.value !== periodo.inicio) inpIni.value = periodo.inicio
+  if (inpFin && inpFin.value !== periodo.fin) inpFin.value = periodo.fin
 
-  for (let d = 1; d <= totalDias; d += 7) {
-    const fecha = new Date(anio, mesIndex, d)
-    const diaSem = fecha.getDay()
-    const diffLunes = fecha.getDate() - diaSem + (diaSem === 0 ? -6 : 1)
-    const lunes = new Date(fecha.setDate(diffLunes))
-    const y = lunes.getFullYear()
-    const m = String(lunes.getMonth() + 1).padStart(2, '0')
-    const dia = String(lunes.getDate()).padStart(2, '0')
-    const lunesStr = `${y}-${m}-${dia}`
+  const presetActivo = appState.calendar.presetActivo || 'MES'
+  const btns = document.querySelectorAll('#cal-presets-group .cal-preset-btn')
+  btns.forEach((btn) => {
+    if (btn.getAttribute('data-preset') === presetActivo) {
+      btn.classList.add('active')
+    } else {
+      btn.classList.remove('active')
+    }
+  })
+}
 
-    if (!appState.cacheReporteSemanal[lunesStr]) {
-      faltaSemana = true
-      break
+async function aplicarRangoFechasCalendario() {
+  const inpIni = document.getElementById('filtro-cal-fecha-inicio')
+  const inpFin = document.getElementById('filtro-cal-fecha-fin')
+  if (!inpIni || !inpFin) return
+
+  let ini = (inpIni.value || '').trim()
+  let fin = (inpFin.value || '').trim()
+
+  if (!ini && !fin) {
+    appState.calendar.rangoActivo = false
+    appState.calendar.fechaInicio = null
+    appState.calendar.fechaFin = null
+    appState.calendar.presetActivo = 'MES'
+    renderizarPanelCalendario()
+    return
+  }
+
+  if (!ini) ini = fin
+  if (!fin) fin = ini
+  if (ini > fin) {
+    const tmp = ini
+    ini = fin
+    fin = tmp
+    inpIni.value = ini
+    inpFin.value = fin
+  }
+
+  appState.calendar.rangoActivo = true
+  appState.calendar.fechaInicio = ini
+  appState.calendar.fechaFin = fin
+  appState.calendar.presetActivo = 'CUSTOM'
+  appState.calendar.selectedDateStr = null
+
+  // Enfocar el mes visible si el mes actual queda fuera del rango
+  const rangoMesActual = obtenerRangoMesISO(
+    appState.calendar.currentYear,
+    appState.calendar.currentMonth,
+  )
+  const hayTraslape = fin >= rangoMesActual.inicio && ini <= rangoMesActual.fin
+  if (!hayTraslape) {
+    const dtFin = parsearFechaISOLocal(fin)
+    if (dtFin) {
+      appState.calendar.currentYear = dtFin.getFullYear()
+      appState.calendar.currentMonth = dtFin.getMonth()
     }
   }
 
-  if (faltaSemana) {
-    await asegurarHistoricoCompleto()
+  await verificarYCargarHistoricoParaRango(ini, fin)
+  renderizarPanelCalendario()
+}
+
+async function aplicarPresetRangoCalendario(preset) {
+  const hoyISO = obtenerFechaHoyISO()
+  const hoyDt = parsearFechaISOLocal(hoyISO) || new Date()
+
+  if (preset === 'MES') {
+    appState.calendar.rangoActivo = false
+    appState.calendar.fechaInicio = null
+    appState.calendar.fechaFin = null
+    appState.calendar.presetActivo = 'MES'
+    appState.calendar.selectedDateStr = null
+    await verificarYCargarHistoricoParaMes(
+      appState.calendar.currentYear,
+      appState.calendar.currentMonth,
+    )
+    renderizarPanelCalendario()
+    return
   }
+
+  let iniDt = new Date(hoyDt)
+  let finDt = new Date(hoyDt)
+
+  if (preset === 'SEMANA') {
+    const dow = hoyDt.getDay()
+    const diffLunes = hoyDt.getDate() - dow + (dow === 0 ? -6 : 1)
+    iniDt = new Date(hoyDt.getFullYear(), hoyDt.getMonth(), diffLunes, 12, 0, 0)
+    finDt = new Date(iniDt)
+    finDt.setDate(iniDt.getDate() + 4)
+  } else if (preset === 'ULT7') {
+    iniDt.setDate(hoyDt.getDate() - 6)
+  } else if (preset === 'QUINCENA') {
+    if (hoyDt.getDate() <= 15) {
+      iniDt = new Date(hoyDt.getFullYear(), hoyDt.getMonth(), 1, 12, 0, 0)
+      finDt = new Date(hoyDt.getFullYear(), hoyDt.getMonth(), 15, 12, 0, 0)
+    } else {
+      iniDt = new Date(hoyDt.getFullYear(), hoyDt.getMonth(), 16, 12, 0, 0)
+      finDt = new Date(hoyDt.getFullYear(), hoyDt.getMonth() + 1, 0, 12, 0, 0)
+    }
+  } else if (preset === 'ULT30') {
+    iniDt.setDate(hoyDt.getDate() - 29)
+  }
+
+  const iniISO = formatearFechaLocalISO(iniDt)
+  const finISO = formatearFechaLocalISO(finDt)
+
+  appState.calendar.rangoActivo = true
+  appState.calendar.fechaInicio = iniISO
+  appState.calendar.fechaFin = finISO
+  appState.calendar.presetActivo = preset
+  appState.calendar.selectedDateStr = null
+  appState.calendar.currentYear = finDt.getFullYear()
+  appState.calendar.currentMonth = finDt.getMonth()
+
+  await verificarYCargarHistoricoParaRango(iniISO, finISO)
+  renderizarPanelCalendario()
 }
 
 /**
@@ -3078,6 +3865,24 @@ async function cambiarMesCalendario(delta) {
   appState.calendar.currentMonth = nuevoMes
   appState.calendar.selectedDateStr = null
 
+  // Si había rango personalizado pero el nuevo mes queda fuera del rango, volver a modo Mes
+  if (
+    appState.calendar.rangoActivo &&
+    appState.calendar.fechaInicio &&
+    appState.calendar.fechaFin
+  ) {
+    const rangoNuevoMes = obtenerRangoMesISO(nuevoAnio, nuevoMes)
+    const traslapa =
+      appState.calendar.fechaFin >= rangoNuevoMes.inicio &&
+      appState.calendar.fechaInicio <= rangoNuevoMes.fin
+    if (!traslapa) {
+      appState.calendar.rangoActivo = false
+      appState.calendar.fechaInicio = null
+      appState.calendar.fechaFin = null
+      appState.calendar.presetActivo = 'MES'
+    }
+  }
+
   await verificarYCargarHistoricoParaMes(nuevoAnio, nuevoMes)
   renderizarPanelCalendario()
 }
@@ -3088,6 +3893,10 @@ async function cambiarMesCalendario(delta) {
 async function seleccionarMesCalendario(mesIndex) {
   appState.calendar.currentMonth = mesIndex
   appState.calendar.selectedDateStr = null
+  appState.calendar.rangoActivo = false
+  appState.calendar.fechaInicio = null
+  appState.calendar.fechaFin = null
+  appState.calendar.presetActivo = 'MES'
 
   await verificarYCargarHistoricoParaMes(
     appState.calendar.currentYear,
@@ -3103,26 +3912,96 @@ function irAMesActualCalendario() {
   const hoy = new Date()
   appState.calendar.currentYear = hoy.getFullYear()
   appState.calendar.currentMonth = hoy.getMonth()
+  appState.calendar.rangoActivo = false
+  appState.calendar.fechaInicio = null
+  appState.calendar.fechaFin = null
+  appState.calendar.presetActivo = 'MES'
   appState.calendar.selectedDateStr = obtenerFechaHoyISO()
   renderizarPanelCalendario()
 }
 
 /**
- * Selecciona un día del calendario para aislarlo en la lista lateral
+ * Selecciona (o deselecciona) un día del calendario para aislarlo en la lista lateral
  */
 function seleccionarDiaCalendario(fechaStr) {
-  appState.calendar.selectedDateStr = fechaStr
+  if (appState.calendar.selectedDateStr === fechaStr) {
+    appState.calendar.selectedDateStr = null
+  } else {
+    appState.calendar.selectedDateStr = fechaStr
+  }
+  renderizarPanelCalendario()
+}
+
+function limpiarDiaSeleccionadoCalendario() {
+  appState.calendar.selectedDateStr = null
   renderizarPanelCalendario()
 }
 
 /**
- * Recopila todas las jornadas de un mes desde el caché de semanas y la memoria en vivo
+ * Determina si un día de desgloseSemanal corresponde a un registro real
+ * (excluye los días de relleno que completan la semana: FUTURO, EN_ESPERA, PENDIENTE, NO_REGISTRADO).
  */
-function recopilarJornadasMes(anio, mesIndex) {
-  const mapaDias = {}
-  const prefijoMes = `${anio}-${String(mesIndex + 1).padStart(2, '0')}`
+function esJornadaConRegistroReal(d) {
+  if (!d) return false
 
-  // 1. Recorrer semanas en caché
+  const estado = String(d.estado || '')
+    .trim()
+    .toUpperCase()
+
+  const tieneEvidenciaReal = !!(
+    d.entrada ||
+    d.salida ||
+    d.incidencia ||
+    (d.horaEntradaReal &&
+      String(d.horaEntradaReal).trim() !== '' &&
+      d.horaEntradaReal !== '--') ||
+    (d.horaSalidaReal &&
+      String(d.horaSalidaReal).trim() !== '' &&
+      d.horaSalidaReal !== '--')
+  )
+
+  if (
+    estado === 'FUTURO' ||
+    estado === 'EN_ESPERA' ||
+    estado === 'PENDIENTE' ||
+    estado === 'NO_REGISTRADO' ||
+    estado === ''
+  ) {
+    return tieneEvidenciaReal
+  }
+
+  if (estado === 'FERIADO') {
+    const hoyISO = obtenerFechaHoyISO()
+    if (d.fecha && hoyISO && d.fecha > hoyISO) {
+      return tieneEvidenciaReal
+    }
+    return true
+  }
+
+  if (
+    estado === 'COMPLETADO' ||
+    estado === 'EN_CURSO' ||
+    estado === 'FALTA' ||
+    estado === 'PERMISO_COMPUTADO'
+  ) {
+    return true
+  }
+
+  return tieneEvidenciaReal
+}
+
+/**
+ * Recopila todas las jornadas dentro de un rango de fechas [inicioISO, finISO]
+ * desde el caché de semanas y la memoria en vivo.
+ */
+function recopilarJornadasPorRango(inicioISO, finISO) {
+  const mapaDias = {}
+  if (!inicioISO || !finISO) return mapaDias
+
+  const ini = inicioISO <= finISO ? inicioISO : finISO
+  const fin = inicioISO <= finISO ? finISO : inicioISO
+
+  // 1. Recorrer semanas en caché (solo registros reales, sin días de relleno)
   const semanasCache = Object.values(appState.cacheReporteSemanal || {})
 
   semanasCache.forEach((listaPracticantes) => {
@@ -3132,7 +4011,8 @@ function recopilarJornadasMes(anio, mesIndex) {
       if (!p.desgloseSemanal || !Array.isArray(p.desgloseSemanal)) return
 
       p.desgloseSemanal.forEach((d) => {
-        if (!d.fecha || !d.fecha.startsWith(prefijoMes)) return
+        if (!d.fecha || d.fecha < ini || d.fecha > fin) return
+        if (!esJornadaConRegistroReal(d)) return
 
         if (!mapaDias[d.fecha]) {
           mapaDias[d.fecha] = []
@@ -3155,10 +4035,9 @@ function recopilarJornadasMes(anio, mesIndex) {
     })
   })
 
-  // 2. Sincronizar jornada de hoy en vivo si corresponde a este mes
-  const hoy = new Date()
-  if (hoy.getFullYear() === anio && hoy.getMonth() === mesIndex) {
-    const hoyISO = obtenerFechaHoyISO()
+  // 2. Sincronizar jornada de hoy en vivo si cae dentro del rango
+  const hoyISO = obtenerFechaHoyISO()
+  if (hoyISO >= ini && hoyISO <= fin) {
     if (appState.practicantes && appState.practicantes.length > 0) {
       if (!mapaDias[hoyISO]) mapaDias[hoyISO] = []
 
@@ -3170,43 +4049,85 @@ function recopilarJornadasMes(anio, mesIndex) {
             claveP,
         )
 
-        let estadoHoy = 'PENDIENTE'
-        if (p.incidencia) {
-          estadoHoy =
-            p.incidencia.tipo === 'PERMISO_AUTORIZADO' ||
-            p.incidencia.tipo === 'DESCANSO_MEDICO'
-              ? 'PERMISO_COMPUTADO'
-              : 'FALTA'
-        } else if (p.entrada && p.salida) {
-          estadoHoy = 'COMPLETADO'
-        } else if (p.entrada && !p.salida) {
-          estadoHoy = 'EN_CURSO'
-        }
-
-        const diaHoyObj = (p.desgloseSemanal || []).find(
+        const tieneRegistroEnVivo = !!(p.entrada || p.salida || p.incidencia)
+        const diaEnDesglose = (p.desgloseSemanal || []).find(
           (d) => d.fecha === hoyISO,
-        ) || {
-          fecha: hoyISO,
-          diaNombre: 'Hoy',
-          minutos: p.minutosHoy || 0,
-          estado: estadoHoy,
-          horaEntradaReal: p.entrada ? p.entrada.hora : null,
-          horaSalidaReal: p.salida ? p.salida.hora : null,
-          entrada: p.entrada || null,
-          salida: p.salida || null,
-          incidencia: p.incidencia || null,
-        }
+        )
 
-        if (idx >= 0) {
-          mapaDias[hoyISO][idx] = { practicante: p, dia: diaHoyObj }
-        } else {
-          mapaDias[hoyISO].push({ practicante: p, dia: diaHoyObj })
+        if (tieneRegistroEnVivo) {
+          let estadoHoy = 'EN_CURSO'
+          if (p.incidencia) {
+            estadoHoy =
+              p.incidencia.tipo === 'PERMISO_AUTORIZADO' ||
+              p.incidencia.tipo === 'DESCANSO_MEDICO'
+                ? 'PERMISO_COMPUTADO'
+                : 'FALTA'
+          } else if (p.entrada && p.salida) {
+            estadoHoy = 'COMPLETADO'
+          }
+
+          const diaHoyObj = diaEnDesglose
+            ? {
+                ...diaEnDesglose,
+                minutos:
+                  p.minutosHoy !== undefined
+                    ? p.minutosHoy
+                    : diaEnDesglose.minutos || 0,
+                estado: estadoHoy,
+                horaEntradaReal: p.entrada
+                  ? p.entrada.hora
+                  : diaEnDesglose.horaEntradaReal || null,
+                horaSalidaReal: p.salida
+                  ? p.salida.hora
+                  : diaEnDesglose.horaSalidaReal || null,
+                entrada: p.entrada || diaEnDesglose.entrada || null,
+                salida: p.salida || diaEnDesglose.salida || null,
+                incidencia: p.incidencia || diaEnDesglose.incidencia || null,
+              }
+            : {
+                fecha: hoyISO,
+                diaNombre: 'Hoy',
+                minutos: p.minutosHoy || 0,
+                estado: estadoHoy,
+                horaEntradaReal: p.entrada ? p.entrada.hora : null,
+                horaSalidaReal: p.salida ? p.salida.hora : null,
+                entrada: p.entrada || null,
+                salida: p.salida || null,
+                incidencia: p.incidencia || null,
+              }
+
+          if (idx >= 0) {
+            mapaDias[hoyISO][idx] = { practicante: p, dia: diaHoyObj }
+          } else {
+            mapaDias[hoyISO].push({ practicante: p, dia: diaHoyObj })
+          }
+        } else if (diaEnDesglose && esJornadaConRegistroReal(diaEnDesglose)) {
+          if (idx >= 0) {
+            mapaDias[hoyISO][idx] = { practicante: p, dia: diaEnDesglose }
+          } else {
+            mapaDias[hoyISO].push({ practicante: p, dia: diaEnDesglose })
+          }
+        } else if (idx >= 0) {
+          // Si se anuló la marcación de hoy en vivo, remover del calendario
+          mapaDias[hoyISO].splice(idx, 1)
         }
       })
+
+      if (mapaDias[hoyISO].length === 0) {
+        delete mapaDias[hoyISO]
+      }
     }
   }
 
   return mapaDias
+}
+
+/**
+ * Recopila todas las jornadas de un mes desde el caché de semanas y la memoria en vivo
+ */
+function recopilarJornadasMes(anio, mesIndex) {
+  const { inicio, fin } = obtenerRangoMesISO(anio, mesIndex)
+  return recopilarJornadasPorRango(inicio, fin)
 }
 
 /**
@@ -3221,8 +4142,9 @@ function obtenerSedesDisponibles() {
       }
     })
   }
-  if (Array.isArray(appState.supervisoresDisponibles)) {
-    appState.supervisoresDisponibles.forEach((s) => {
+  const supervisoresOficina = obtenerSupervisoresDeMiOficina()
+  if (Array.isArray(supervisoresOficina)) {
+    supervisoresOficina.forEach((s) => {
       if (s.oficina && String(s.oficina).trim()) {
         setSedes.add(String(s.oficina).trim())
       }
@@ -3480,10 +4402,23 @@ function actualizarFiltrosYChipsEstadoCalendario(mapaJornadasMes = {}) {
 }
 
 /**
- * Filtra las jornadas según los filtros de supervisor, sede, estado y texto
+ * Helper para obtener la clave normalizada única de un practicante
  */
-function filtrarJornadas(jornadas) {
+function obtenerClavePracticante(p) {
+  if (!p) return ''
+  return String(p.idPracticante || p.usuario || p.nombre || '')
+    .trim()
+    .toLowerCase()
+}
+
+/**
+ * Filtra las jornadas según los filtros de supervisor, sede, estado, texto y drill-down
+ */
+function filtrarJornadas(jornadas, opciones = {}) {
   if (!Array.isArray(jornadas)) return []
+
+  const ignorarEstado = !!opciones.ignorarEstado
+  const ignorarDrilldown = !!opciones.ignorarDrilldown
 
   const filtroSup = (appState.filtroSupervisor || 'TODOS').trim().toLowerCase()
   const filtroSede = (appState.calendar.filtroSede || 'TODAS')
@@ -3493,8 +4428,25 @@ function filtrarJornadas(jornadas) {
     .trim()
     .toUpperCase()
   const filtroTxt = (appState.filtroTextoPracticante || '').trim().toLowerCase()
+  const drilldownId = (appState.calendar.drilldownPracticanteId || '')
+    .trim()
+    .toLowerCase()
 
   return jornadas.filter(({ practicante: p, dia: d }) => {
+    // 0. Filtro Drill-down (practicante seleccionado desde tabla resumen)
+    if (!ignorarDrilldown && drilldownId) {
+      const claveP = obtenerClavePracticante(p)
+      const pId = String(p.idPracticante || '')
+        .trim()
+        .toLowerCase()
+      const pUsr = String(p.usuario || '')
+        .trim()
+        .toLowerCase()
+      const coincideDrill =
+        claveP === drilldownId || pId === drilldownId || pUsr === drilldownId
+      if (!coincideDrill) return false
+    }
+
     // 1. Filtro Supervisor
     if (appState.esAdmin && filtroSup !== 'todos') {
       const pSupId = String(p.supervisor || '')
@@ -3521,7 +4473,7 @@ function filtrarJornadas(jornadas) {
     }
 
     // 3. Filtro Estado / Incidencia (Unificado y dinámico)
-    if (filtroEst !== 'TODOS') {
+    if (!ignorarEstado && filtroEst !== 'TODOS') {
       const estItem = determinarEstadoFiltro(d, p)
       if (filtroEst !== estItem) return false
     }
@@ -3546,6 +4498,30 @@ function filtrarJornadas(jornadas) {
   })
 }
 
+function actualizarIndicadorDrilldownCalendario() {
+  const pill = document.getElementById('cal-drilldown-pill')
+  const nombreEl = document.getElementById('cal-drilldown-nombre')
+  const btnTableClear = document.getElementById('btn-cal-clear-drilldown-table')
+
+  const activo = !!appState.calendar.drilldownPracticanteId
+  if (pill) {
+    if (activo) {
+      pill.classList.remove('hidden')
+      if (nombreEl) {
+        nombreEl.textContent =
+          appState.calendar.drilldownPracticanteNombre ||
+          appState.calendar.drilldownPracticanteId
+      }
+    } else {
+      pill.classList.add('hidden')
+    }
+  }
+  if (btnTableClear) {
+    if (activo) btnTableClear.classList.remove('hidden')
+    else btnTableClear.classList.add('hidden')
+  }
+}
+
 /**
  * Renderiza la vista completa del panel del calendario
  */
@@ -3553,8 +4529,12 @@ function renderizarPanelCalendario() {
   if (!appState.esAdmin) return
 
   const { currentYear, currentMonth, selectedDateStr } = appState.calendar
+  const periodo = obtenerPeriodoActivoCalendario()
 
-  // 1. Títulos y Badges del encabezado del calendario
+  // 1. Títulos, Controles de rango y Badges del encabezado del calendario
+  sincronizarControlesRangoCalendario()
+  actualizarIndicadorDrilldownCalendario()
+
   const elMonthName = document.getElementById('cal-month-name')
   const elYearText = document.getElementById('cal-year-text')
   const elBadgeCount = document.getElementById('cal-month-count-badge')
@@ -3562,15 +4542,21 @@ function renderizarPanelCalendario() {
   if (elMonthName) elMonthName.textContent = MESES_NOMBRES[currentMonth]
   if (elYearText) elYearText.textContent = currentYear
 
-  // 2. Recopilar jornadas del mes completo
-  const mapaJornadasMes = recopilarJornadasMes(currentYear, currentMonth)
+  // 2. Recopilar jornadas del periodo activo (rango personalizado o mes completo)
+  const mapaJornadasPeriodo = recopilarJornadasPorRango(
+    periodo.inicio,
+    periodo.fin,
+  )
 
-  // 3. Poblar y sincronizar dinámicamente Sede, Estados y Tags (Chips)
-  poblarSelectorSedesCalendario(mapaJornadasMes)
-  actualizarFiltrosYChipsEstadoCalendario(mapaJornadasMes)
+  // 3. Poblar y sincronizar dinámicamente Sede, Estados y Tags (Chips) con base en el periodo
+  poblarSelectorSedesCalendario(mapaJornadasPeriodo)
+  actualizarFiltrosYChipsEstadoCalendario(mapaJornadasPeriodo)
 
   // 4. Mostrar u ocultar botón de restablecer filtros
   const hayFiltrosActivos =
+    appState.calendar.presetActivo !== 'SEMANA' ||
+    !!appState.calendar.selectedDateStr ||
+    !!appState.calendar.drilldownPracticanteId ||
     appState.calendar.filtroSede !== 'TODAS' ||
     appState.calendar.filtroEstado !== 'TODOS' ||
     (appState.filtroTextoPracticante &&
@@ -3582,37 +4568,43 @@ function renderizarPanelCalendario() {
     btnReset.style.display = hayFiltrosActivos ? 'inline-flex' : 'none'
   }
 
-  // 5. Aplicar filtros a las jornadas
-  let totalJornadasMesFiltradas = 0
+  // 5. Aplicar filtros a las jornadas del periodo activo (para grilla y panel lateral)
+  let totalJornadasPeriodoFiltradas = 0
   const mapaJornadasFiltradas = {}
 
-  Object.keys(mapaJornadasMes).forEach((fecha) => {
-    const listaFiltrada = filtrarJornadas(mapaJornadasMes[fecha])
+  Object.keys(mapaJornadasPeriodo).forEach((fecha) => {
+    const listaFiltrada = filtrarJornadas(mapaJornadasPeriodo[fecha])
     mapaJornadasFiltradas[fecha] = listaFiltrada
-    totalJornadasMesFiltradas += listaFiltrada.length
+    totalJornadasPeriodoFiltradas += listaFiltrada.length
   })
 
   if (elBadgeCount) {
-    elBadgeCount.textContent = `${totalJornadasMesFiltradas} jornadas`
+    elBadgeCount.textContent = `${totalJornadasPeriodoFiltradas} jornadas`
   }
   const elContadorGeneral = document.getElementById('cal-contador-general')
   if (elContadorGeneral) {
-    elContadorGeneral.textContent = `${totalJornadasMesFiltradas} registros en ${MESES_NOMBRES[currentMonth]}`
+    elContadorGeneral.textContent = periodo.esRangoPersonalizado
+      ? `${totalJornadasPeriodoFiltradas} registros (${periodo.etiquetaCorta})`
+      : `${totalJornadasPeriodoFiltradas} registros en ${MESES_NOMBRES[currentMonth]}`
   }
 
   // 6. Renderizar la tira interactiva de 12 meses
   renderizarTiraMeses(currentYear, currentMonth)
 
-  // 7. Renderizar la grilla de días del mes
+  // 7. Renderizar la grilla de días del mes visible (destacando el rango activo si aplica)
   renderizarGrillaDiasCalendario(
     currentYear,
     currentMonth,
     mapaJornadasFiltradas,
     selectedDateStr,
+    periodo,
   )
 
-  // 8. Renderizar el listado del panel lateral ("la tabla al costado")
-  renderizarListaCostadoCalendario(mapaJornadasFiltradas)
+  // 8. Renderizar el listado del panel lateral ("la tabla al costado") con agrupación y orden
+  renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodo)
+
+  // 9. Renderizar tabla resumen consolidada por practicante debajo del calendario
+  renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo)
 }
 
 /**
@@ -3622,24 +4614,53 @@ function renderizarTiraMeses(currentYear, currentMonth) {
   const stripEl = document.getElementById('cal-months-strip')
   if (!stripEl) return
 
-  const countsByMonth = Array(12).fill(0)
+  const seenByMonth = Array.from({ length: 12 }, () => new Set())
   const semanasCache = Object.values(appState.cacheReporteSemanal || {})
 
   semanasCache.forEach((listaPracticantes) => {
     if (!Array.isArray(listaPracticantes)) return
     listaPracticantes.forEach((p) => {
       if (!p.desgloseSemanal) return
+      const claveP = p.idPracticante || p.usuario
       p.desgloseSemanal.forEach((d) => {
-        if (!d.fecha) return
+        if (!d.fecha || !esJornadaConRegistroReal(d)) return
         const partes = d.fecha.split('-')
         const y = parseInt(partes[0], 10)
         const m = parseInt(partes[1], 10) - 1
         if (y === currentYear && m >= 0 && m < 12) {
-          countsByMonth[m]++
+          seenByMonth[m].add(`${d.fecha}|${claveP}`)
         }
       })
     })
   })
+
+  // Sincronizar registros reales de hoy en vivo
+  const hoy = new Date()
+  if (
+    hoy.getFullYear() === currentYear &&
+    Array.isArray(appState.practicantes)
+  ) {
+    const hoyMes = hoy.getMonth()
+    const hoyISO = obtenerFechaHoyISO()
+    appState.practicantes.forEach((p) => {
+      const claveP = p.idPracticante || p.usuario
+      const keyHoy = `${hoyISO}|${claveP}`
+      const tieneRegistroEnVivo = !!(p.entrada || p.salida || p.incidencia)
+      const diaEnDesglose = (p.desgloseSemanal || []).find(
+        (d) => d.fecha === hoyISO,
+      )
+      if (
+        tieneRegistroEnVivo ||
+        (diaEnDesglose && esJornadaConRegistroReal(diaEnDesglose))
+      ) {
+        seenByMonth[hoyMes].add(keyHoy)
+      } else {
+        seenByMonth[hoyMes].delete(keyHoy)
+      }
+    })
+  }
+
+  const countsByMonth = seenByMonth.map((setMes) => setMes.size)
 
   stripEl.innerHTML = MESES_CORTOS.map((mesCorto, idx) => {
     const isActive = idx === currentMonth
@@ -3668,6 +4689,7 @@ function renderizarGrillaDiasCalendario(
   currentMonth,
   mapaJornadasFiltradas,
   selectedDateStr,
+  periodo,
 ) {
   const daysGridEl = document.getElementById('calendar-days-grid')
   if (!daysGridEl) return
@@ -3705,6 +4727,15 @@ function renderizarGrillaDiasCalendario(
     const isSelected = selectedDateStr === fechaCompletaStr
     const isToday = fechaCompletaStr === hoyISO
 
+    const esRango = !!(periodo && periodo.esRangoPersonalizado)
+    const isInRange =
+      esRango &&
+      fechaCompletaStr >= periodo.inicio &&
+      fechaCompletaStr <= periodo.fin
+    const isRangeStart = esRango && fechaCompletaStr === periodo.inicio
+    const isRangeEnd = esRango && fechaCompletaStr === periodo.fin
+    const isOutOfRange = esRango && !isInRange
+
     let aTiempoCount = 0
     let toleranciaCount = 0
     let tardeCount = 0
@@ -3716,7 +4747,8 @@ function renderizarGrillaDiasCalendario(
 
     jornadasDia.forEach(({ practicante: p, dia: d }) => {
       const estado = String(d.estado || '').toUpperCase()
-      const puntNivel = d.puntualidad?.nivel || ''
+      const puntObj = d.puntualidad || obtenerPuntualidad(d, p, 5)
+      const puntNivel = puntObj?.nivel || ''
       const ofi = (p.oficina || 'General').trim()
       conteoSedesDia[ofi] = (conteoSedesDia[ofi] || 0) + 1
 
@@ -3731,7 +4763,7 @@ function renderizarGrillaDiasCalendario(
         faltaCount++
       } else if (estado === 'EN_CURSO') {
         enCursoCount++
-      } else {
+      } else if (estado === 'COMPLETADO' || d.horaEntradaReal || d.entrada) {
         if (puntNivel === 'rojo') {
           tardeCount++
         } else if (puntNivel === 'naranja') {
@@ -3752,7 +4784,7 @@ function renderizarGrillaDiasCalendario(
 
     htmlDays += `
       <div
-        class="cal-day-cell ${hasData ? 'has-data' : ''} ${isSelected ? 'selected-day' : ''} ${isToday ? 'day-today' : ''}"
+        class="cal-day-cell ${hasData ? 'has-data' : ''} ${isSelected ? 'selected-day' : ''} ${isToday ? 'day-today' : ''} ${isInRange ? 'in-range' : ''} ${isRangeStart ? 'range-start' : ''} ${isRangeEnd ? 'range-end' : ''} ${isOutOfRange ? 'out-of-range' : ''}"
         ${hasData ? `onclick="seleccionarDiaCalendario('${fechaCompletaStr}')"` : ''}
         data-date="${fechaCompletaStr}"
       >
@@ -3776,7 +4808,7 @@ function renderizarGrillaDiasCalendario(
           </div>
 
           <!-- Despliegue Blanco Nube (Tooltip interactivo al hover) -->
-          <div class="cal-cloud-tooltip ${posVerticalClass} ${alignClass}">
+          <div class="cal-cloud-tooltip ${posVerticalClass} ${alignClass}" onclick="event.stopPropagation()">
             <div class="cloud-tip-head">
               <span class="cloud-tip-title">${dia} ${MESES_NOMBRES[currentMonth]} ${currentYear}</span>
               <span class="cloud-tip-badge">${jornadasDia.length} ${jornadasDia.length === 1 ? 'practicante' : 'practicantes'}</span>
@@ -3935,7 +4967,10 @@ function resolverNombreSupervisor(idOrUsuario, practicante) {
   if (valUpper === 'ADMIN') return 'Administrador'
   if (valUpper === 'SISTEMA') return 'Sistema Automático'
 
-  const supervisores = appState.supervisoresDisponibles || []
+  const supervisores = [
+    ...(appState.supervisoresGestion || []),
+    ...(appState.supervisoresDisponibles || []),
+  ]
   const supObj = supervisores.find(
     (s) =>
       (s.idSupervisor && s.idSupervisor.toUpperCase() === valUpper) ||
@@ -3971,22 +5006,266 @@ function resolverNombreSupervisor(idOrUsuario, practicante) {
   return val
 }
 
+function escaparAttrJS(texto) {
+  return String(texto || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '&quot;')
+}
+
+function obtenerPrioridadAlertaJornada(dia, practicante) {
+  const est = determinarEstadoFiltro(dia, practicante)
+  const mapaPrio = {
+    FALTA: 0,
+    TARDE: 1,
+    EN_CURSO: 2,
+    TOLERANCIA: 3,
+    PERMISO: 4,
+    FERIADO: 5,
+    A_TIEMPO: 6,
+    OTRO: 7,
+  }
+  return mapaPrio[est] !== undefined ? mapaPrio[est] : 7
+}
+
+function obtenerMinutosTardanzaJornada(dia, practicante) {
+  const punt = dia.puntualidad || obtenerPuntualidad(dia, practicante, 5)
+  return punt && punt.minutosTarde ? Number(punt.minutosTarde) : 0
+}
+
+function ordenarListaJornadasCostado(lista, criterio) {
+  const copia = [...lista]
+  copia.sort((a, b) => {
+    const pA = a.practicante || {}
+    const pB = b.practicante || {}
+    const dA = a.dia || {}
+    const dB = b.dia || {}
+    const nomA = String(pA.nombre || pA.usuario || '')
+    const nomB = String(pB.nombre || pB.usuario || '')
+    const fechaA = String(dA.fecha || '')
+    const fechaB = String(dB.fecha || '')
+
+    switch (criterio) {
+      case 'FECHA_ASC':
+        return (
+          fechaA.localeCompare(fechaB) ||
+          nomA.localeCompare(nomB, 'es', { sensitivity: 'base' })
+        )
+      case 'NOMBRE_ASC':
+        return (
+          nomA.localeCompare(nomB, 'es', { sensitivity: 'base' }) ||
+          fechaB.localeCompare(fechaA)
+        )
+      case 'NOMBRE_DESC':
+        return (
+          nomB.localeCompare(nomA, 'es', { sensitivity: 'base' }) ||
+          fechaB.localeCompare(fechaA)
+        )
+      case 'HORAS_ASC': {
+        const minA = Number(dA.minutos || 0)
+        const minB = Number(dB.minutos || 0)
+        return (
+          minA - minB ||
+          fechaB.localeCompare(fechaA) ||
+          nomA.localeCompare(nomB, 'es', { sensitivity: 'base' })
+        )
+      }
+      case 'TARDANZA_DESC': {
+        const tA = obtenerMinutosTardanzaJornada(dA, pA)
+        const tB = obtenerMinutosTardanzaJornada(dB, pB)
+        return (
+          tB - tA ||
+          fechaB.localeCompare(fechaA) ||
+          nomA.localeCompare(nomB, 'es', { sensitivity: 'base' })
+        )
+      }
+      case 'ALERTAS': {
+        const prA = obtenerPrioridadAlertaJornada(dA, pA)
+        const prB = obtenerPrioridadAlertaJornada(dB, pB)
+        return (
+          prA - prB ||
+          fechaB.localeCompare(fechaA) ||
+          nomA.localeCompare(nomB, 'es', { sensitivity: 'base' })
+        )
+      }
+      case 'FECHA_DESC':
+      default:
+        return (
+          fechaB.localeCompare(fechaA) ||
+          nomA.localeCompare(nomB, 'es', { sensitivity: 'base' })
+        )
+    }
+  })
+  return copia
+}
+
+function renderizarTarjetaJornadaCostado(p, d) {
+  const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
+  let puntHtml = '<span class="cell-pill cell-pending">Sin registro</span>'
+  if (d.estado === 'COMPLETADO' || d.horaEntradaReal || d.entrada) {
+    puntHtml = '<span class="cell-pill cell-completed">A tiempo</span>'
+    if (punt) {
+      if (punt.nivel === 'naranja') {
+        puntHtml = `<span class="cell-pill cell-pending">Tolerancia (+${punt.minutosTarde}m)</span>`
+      } else if (punt.nivel === 'rojo') {
+        puntHtml = `<span class="cell-pill cell-incident">Tarde (+${punt.minutosTarde}m)</span>`
+      }
+    }
+  }
+
+  if (d.estado === 'FALTA') {
+    puntHtml = '<span class="cell-pill cell-incident">Falta</span>'
+  } else if (d.estado === 'PERMISO_COMPUTADO') {
+    puntHtml =
+      '<span class="cell-pill cell-completed">Permiso Autorizado</span>'
+  } else if (d.estado === 'FERIADO') {
+    puntHtml = '<span class="cell-pill cell-holiday">Feriado</span>'
+  } else if (d.estado === 'EN_CURSO') {
+    puntHtml = '<span class="cell-pill cell-current pulse">En curso</span>'
+  }
+
+  const hEnt = d.horaEntradaReal
+    ? formatearHoraSinSegundos(d.horaEntradaReal)
+    : '--'
+  const hSal = d.horaSalidaReal
+    ? formatearHoraSinSegundos(d.horaSalidaReal)
+    : '--'
+  const minutosTotal = d.minutos || 0
+  const metaDiaria = p.metaDiariaMinutos || 240
+  const cumplioMeta = minutosTotal >= metaDiaria
+
+  // Determinación de color para Entrada (E:)
+  let colorE = 'gris'
+  if (d.estado === 'FALTA') {
+    colorE = 'rojo'
+  } else if (hEnt !== '--') {
+    if (punt && punt.nivel === 'rojo') {
+      colorE = 'rojo'
+    } else if (punt && punt.nivel === 'naranja') {
+      colorE = 'naranja'
+    } else {
+      colorE = 'verde'
+    }
+  } else if (d.estado === 'PERMISO_COMPUTADO') {
+    colorE = 'verde'
+  }
+
+  // Determinación de color para Salida (S:)
+  let colorS = 'gris'
+  if (d.estado === 'FALTA') {
+    colorS = 'rojo'
+  } else if (hSal !== '--') {
+    const extraerMin = (val) => {
+      const match = String(val).match(/(\d{1,2}):(\d{2})/)
+      if (!match) return 0
+      return parseInt(match[1], 10) * 60 + parseInt(match[2], 10)
+    }
+    const minSalReal = extraerMin(hSal)
+    const minSalOficial = extraerMin(p.horaSalidaOficial)
+    if (minSalReal >= minSalOficial) {
+      colorS = 'verde'
+    } else {
+      const diffSal = minSalOficial - minSalReal
+      colorS = diffSal <= 10 ? 'naranja' : 'rojo'
+    }
+  } else if (d.estado === 'EN_CURSO') {
+    colorS = 'azul'
+  }
+
+  const idEscapado = escaparAttrJS(p.idPracticante || p.usuario)
+  const fechaEscapada = escaparAttrJS(d.fecha)
+
+  return `
+    <div class="side-practicante-card">
+      <div class="side-card-top">
+        <span class="side-card-name" onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')" title="Ver detalle exhaustivo de la jornada">
+          ${p.nombre || p.usuario}
+        </span>
+        <div class="side-card-badges">
+          <span class="modal-chip-sede">${p.oficina || 'General'}</span>
+          <span class="card-supervisor-badge" title="Supervisor asignado">
+            ${p.supervisorNombre || p.supervisor || 'General'}
+          </span>
+        </div>
+      </div>
+
+      <div class="side-card-schedule">
+        <span>Oficial: ${formatearHoraSinSegundos(p.horaEntradaOficial)} - ${formatearHoraSinSegundos(p.horaSalidaOficial)}</span>
+        ${d.fecha ? `<span style="color: var(--slate-400);">(${formatearFechaCortaDisplay(d.fecha)})</span>` : ''}
+      </div>
+
+      <div class="side-card-times-row">
+        <span class="cal-time-pill pill-${colorE}">E: <strong>${hEnt}</strong></span>
+        <span class="cal-time-pill pill-${colorS}">S: <strong>${hSal}</strong></span>
+        <span class="side-card-total-time ${cumplioMeta ? 'meta-ok' : 'meta-short'}">
+          ${formatearMinutos(minutosTotal)}
+        </span>
+      </div>
+
+      <div class="side-card-footer">
+        ${puntHtml}
+        <button
+          type="button"
+          class="btn-side-detail"
+          onclick="abrirModalDetalleJornada('${idEscapado}', '${fechaEscapada}')"
+          title="Abrir modal con todos los detalles de la jornada"
+        >
+          Ver Detalle ▶
+        </button>
+      </div>
+    </div>
+  `
+}
+
+function cambiarAgrupacionCostadoCalendario(nuevoGrupo) {
+  appState.calendar.sideGroupBy = nuevoGrupo || 'DIA'
+  appState.calendar.sideCollapsedGroups = {}
+  renderizarListaCostadoCalendario()
+}
+
+function cambiarOrdenCostadoCalendario(nuevoOrden) {
+  appState.calendar.sideSortBy = nuevoOrden || 'FECHA_DESC'
+  renderizarListaCostadoCalendario()
+}
+
+function toggleGrupoCostadoCalendario(groupKey) {
+  if (!appState.calendar.sideCollapsedGroups) {
+    appState.calendar.sideCollapsedGroups = {}
+  }
+  appState.calendar.sideCollapsedGroups[groupKey] =
+    !appState.calendar.sideCollapsedGroups[groupKey]
+  renderizarListaCostadoCalendario()
+}
+
 /**
- * Renderiza la lista lateral ("la tabla al costado")
+ * Renderiza la lista lateral ("la tabla al costado") con agrupación y ordenamiento
  */
-function renderizarListaCostadoCalendario(mapaJornadasFiltradas) {
+function renderizarListaCostadoCalendario(mapaJornadasFiltradas, periodoParam) {
   const container = document.getElementById('cal-side-practicantes-list')
   const titleEl = document.getElementById('cal-side-title')
   const subtitleEl = document.getElementById('cal-side-subtitle')
   const countEl = document.getElementById('cal-side-count')
+  const btnClearDay = document.getElementById('btn-cal-side-clear-day')
+  const selGroup = document.getElementById('cal-side-group-by')
+  const selSort = document.getElementById('cal-side-sort-by')
 
   if (!container) return
 
-  const { selectedDateStr, currentMonth, currentYear, sideFilterSearch } =
-    appState.calendar
+  const {
+    selectedDateStr,
+    sideFilterSearch,
+    sideGroupBy,
+    sideSortBy,
+    sideCollapsedGroups,
+  } = appState.calendar
+
+  if (selGroup) selGroup.value = sideGroupBy || 'DIA'
+  if (selSort) selSort.value = sideSortBy || 'FECHA_DESC'
+
+  const periodo = periodoParam || obtenerPeriodoActivoCalendario()
 
   if (!mapaJornadasFiltradas) {
-    const mapaRaw = recopilarJornadasMes(currentYear, currentMonth)
+    const mapaRaw = recopilarJornadasPorRango(periodo.inicio, periodo.fin)
     mapaJornadasFiltradas = {}
     Object.keys(mapaRaw).forEach((fecha) => {
       mapaJornadasFiltradas[fecha] = filtrarJornadas(mapaRaw[fecha])
@@ -3994,22 +5273,30 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas) {
   }
 
   let jornadasAMostrar = []
-  let modoVista = 'dia'
+  let modoVista = 'periodo'
 
   if (selectedDateStr && mapaJornadasFiltradas[selectedDateStr]) {
-    jornadasAMostrar = mapaJornadasFiltradas[selectedDateStr]
+    jornadasAMostrar = [...mapaJornadasFiltradas[selectedDateStr]]
     modoVista = 'dia'
   } else {
-    modoVista = 'mes'
+    modoVista = 'periodo'
     Object.keys(mapaJornadasFiltradas).forEach((fecha) => {
       jornadasAMostrar.push(...mapaJornadasFiltradas[fecha])
     })
   }
 
+  if (btnClearDay) {
+    if (modoVista === 'dia' && selectedDateStr) {
+      btnClearDay.classList.remove('hidden')
+    } else {
+      btnClearDay.classList.add('hidden')
+    }
+  }
+
   // Filtro de búsqueda rápida en el panel lateral
   if (sideFilterSearch) {
     const q = sideFilterSearch.toLowerCase()
-    jornadasAMostrar = jornadasAMostrar.filter(({ practicante: p }) => {
+    jornadasAMostrar = jornadasAMostrar.filter(({ practicante: p, dia: d }) => {
       return (
         String(p.nombre || '')
           .toLowerCase()
@@ -4022,6 +5309,9 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas) {
           .includes(q) ||
         String(p.supervisorNombre || p.supervisor || '')
           .toLowerCase()
+          .includes(q) ||
+        String(d.fecha || '')
+          .toLowerCase()
           .includes(q)
       )
     })
@@ -4030,12 +5320,15 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas) {
   // Actualizar encabezados
   if (titleEl) {
     if (modoVista === 'dia' && selectedDateStr) {
-      const partes = selectedDateStr.split('-')
-      titleEl.innerHTML = `📅 Asistencia del <strong>${partes[2]}/${partes[1]}/${partes[0]}</strong>`
+      titleEl.innerHTML = `📅 Asistencia del <strong>${formatearFechaCortaDisplay(selectedDateStr)}</strong>`
       if (subtitleEl)
         subtitleEl.textContent = `Mostrando practicantes con registro en este día`
+    } else if (periodo.esRangoPersonalizado) {
+      titleEl.innerHTML = `📅 Asistencia: <strong>${periodo.etiqueta}</strong>`
+      if (subtitleEl)
+        subtitleEl.textContent = `Rango personalizado • Haz clic en un día para aislarlo`
     } else {
-      titleEl.innerHTML = `📅 Asistencia de <strong>${MESES_NOMBRES[currentMonth]} ${currentYear}</strong>`
+      titleEl.innerHTML = `📅 Asistencia de <strong>${periodo.etiqueta}</strong>`
       if (subtitleEl)
         subtitleEl.textContent = `Selecciona un día del calendario para aislar una jornada`
     }
@@ -4054,7 +5347,7 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas) {
           ${
             sideFilterSearch
               ? 'No hay coincidencias con el término buscado.'
-              : 'No se registraron jornadas para los filtros aplicados en esta fecha.'
+              : 'No se registraron jornadas para los filtros aplicados en este periodo.'
           }
         </p>
       </div>
@@ -4062,119 +5355,565 @@ function renderizarListaCostadoCalendario(mapaJornadasFiltradas) {
     return
   }
 
-  container.innerHTML = jornadasAMostrar
-    .map(({ practicante: p, dia: d }) => {
-      const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
-      let puntHtml = '<span class="cell-pill cell-completed">A tiempo</span>'
-      if (punt) {
-        if (punt.nivel === 'naranja') {
-          puntHtml = `<span class="cell-pill cell-pending">Tolerancia (+${punt.minutosTarde}m)</span>`
-        } else if (punt.nivel === 'rojo') {
-          puntHtml = `<span class="cell-pill cell-incident">Tarde (+${punt.minutosTarde}m)</span>`
-        }
+  const sortCriterio = sideSortBy || 'FECHA_DESC'
+  const groupCriterio = sideGroupBy || 'DIA'
+
+  // Si está en vista sin agrupar o viendo un solo día agrupado por día, renderizar lista ordenada plana
+  if (
+    groupCriterio === 'NINGUNO' ||
+    (modoVista === 'dia' && groupCriterio === 'DIA')
+  ) {
+    const ordenadas = ordenarListaJornadasCostado(
+      jornadasAMostrar,
+      sortCriterio,
+    )
+    container.innerHTML = ordenadas
+      .map(({ practicante: p, dia: d }) =>
+        renderizarTarjetaJornadaCostado(p, d),
+      )
+      .join('')
+    return
+  }
+
+  // Agrupación dinámica
+  const mapaGrupos = new Map()
+  const etiquetasEstado = {
+    FALTA: { label: 'Faltas / Inasistencias', prio: 0, badge: 'rojo' },
+    TARDE: { label: 'Tardanzas', prio: 1, badge: 'rojo' },
+    EN_CURSO: { label: 'Jornadas En Curso', prio: 2, badge: 'azul' },
+    TOLERANCIA: { label: 'Con Tolerancia', prio: 3, badge: 'naranja' },
+    PERMISO: { label: 'Permisos / Descansos', prio: 4, badge: 'morado' },
+    FERIADO: { label: 'Feriados', prio: 5, badge: 'morado' },
+    A_TIEMPO: { label: 'A Tiempo', prio: 6, badge: 'verde' },
+    OTRO: { label: 'Otros', prio: 7, badge: 'gris' },
+  }
+
+  jornadasAMostrar.forEach((item) => {
+    const { practicante: p, dia: d } = item
+    let key = ''
+    let title = ''
+    let metaOrden = ''
+    let extraMeta = ''
+
+    if (groupCriterio === 'DIA') {
+      key = `DIA::${d.fecha || 'sin-fecha'}`
+      title = formatearNombreDiaFecha(d.fecha)
+      metaOrden = d.fecha || ''
+    } else if (groupCriterio === 'PRACTICANTE') {
+      const claveP = obtenerClavePracticante(p)
+      key = `PRAC::${claveP}`
+      title = p.nombre || p.usuario || 'Practicante'
+      metaOrden = title.toLowerCase()
+    } else if (groupCriterio === 'SUPERVISOR') {
+      const supNom = p.supervisorNombre || p.supervisor || 'Sin supervisor'
+      key = `SUP::${supNom.toLowerCase()}`
+      title = supNom
+      metaOrden = supNom.toLowerCase()
+    } else if (groupCriterio === 'ESTADO') {
+      const estKey = determinarEstadoFiltro(d, p)
+      const cfg = etiquetasEstado[estKey] || etiquetasEstado.OTRO
+      key = `EST::${estKey}`
+      title = cfg.label
+      metaOrden = String(cfg.prio).padStart(2, '0')
+      extraMeta = cfg.badge
+    }
+
+    if (!mapaGrupos.has(key)) {
+      mapaGrupos.set(key, {
+        key,
+        title,
+        metaOrden,
+        extraMeta,
+        items: [],
+        minutosTotal: 0,
+      })
+    }
+    const g = mapaGrupos.get(key)
+    g.items.push(item)
+    if (
+      d.estado === 'COMPLETADO' ||
+      d.estado === 'PERMISO_COMPUTADO' ||
+      d.estado === 'FERIADO'
+    ) {
+      g.minutosTotal += Number(d.minutos || 0)
+    }
+  })
+
+  const grupos = Array.from(mapaGrupos.values())
+
+  // Ordenar los grupos mismos de manera natural según el tipo de agrupación y el sort elegido
+  grupos.sort((a, b) => {
+    if (groupCriterio === 'DIA') {
+      return sortCriterio === 'FECHA_ASC'
+        ? a.metaOrden.localeCompare(b.metaOrden)
+        : b.metaOrden.localeCompare(a.metaOrden)
+    }
+    if (groupCriterio === 'PRACTICANTE') {
+      if (sortCriterio === 'NOMBRE_DESC') {
+        return b.title.localeCompare(a.title, 'es', { sensitivity: 'base' })
       }
-
-      if (d.estado === 'FALTA') {
-        puntHtml = '<span class="cell-pill cell-incident">Falta</span>'
-      } else if (d.estado === 'PERMISO_COMPUTADO') {
-        puntHtml =
-          '<span class="cell-pill cell-completed">Permiso Autorizado</span>'
-      } else if (d.estado === 'FERIADO') {
-        puntHtml = '<span class="cell-pill cell-holiday">Feriado</span>'
-      } else if (d.estado === 'EN_CURSO') {
-        puntHtml = '<span class="cell-pill cell-current pulse">En curso</span>'
+      if (sortCriterio === 'HORAS_ASC') {
+        return (
+          a.minutosTotal - b.minutosTotal ||
+          a.title.localeCompare(b.title, 'es', { sensitivity: 'base' })
+        )
       }
+      return a.title.localeCompare(b.title, 'es', { sensitivity: 'base' })
+    }
+    if (groupCriterio === 'SUPERVISOR') {
+      return a.title.localeCompare(b.title, 'es', { sensitivity: 'base' })
+    }
+    if (groupCriterio === 'ESTADO') {
+      return a.metaOrden.localeCompare(b.metaOrden)
+    }
+    return 0
+  })
 
-      const hEnt = d.horaEntradaReal
-        ? formatearHoraSinSegundos(d.horaEntradaReal)
-        : '--'
-      const hSal = d.horaSalidaReal
-        ? formatearHoraSinSegundos(d.horaSalidaReal)
-        : '--'
-      const minutosTotal = d.minutos || 0
-      const metaDiaria = p.metaDiariaMinutos || 240
-      const cumplioMeta = minutosTotal >= metaDiaria
+  container.innerHTML = grupos
+    .map((grupo) => {
+      const estaColapsado = !!(
+        sideCollapsedGroups && sideCollapsedGroups[grupo.key]
+      )
+      const itemsOrdenados = ordenarListaJornadasCostado(
+        grupo.items,
+        sortCriterio,
+      )
+      const keyEsc = escaparAttrJS(grupo.key)
 
-      // Determinación de color para Entrada (E:)
-      let colorE = 'gris'
-      if (d.estado === 'FALTA') {
-        colorE = 'rojo'
-      } else if (hEnt !== '--') {
-        if (punt && punt.nivel === 'rojo') {
-          colorE = 'rojo'
-        } else if (punt && punt.nivel === 'naranja') {
-          colorE = 'naranja'
-        } else {
-          colorE = 'verde'
-        }
-      } else if (d.estado === 'PERMISO_COMPUTADO') {
-        colorE = 'verde'
-      }
-
-      // Determinación de color para Salida (S:)
-      let colorS = 'gris'
-      if (d.estado === 'FALTA') {
-        colorS = 'rojo'
-      } else if (hSal !== '--') {
-        const extraerMin = (val) => {
-          const match = String(val).match(/(\d{1,2}):(\d{2})/)
-          if (!match) return 0
-          return parseInt(match[1], 10) * 60 + parseInt(match[2], 10)
-        }
-        const minSalReal = extraerMin(hSal)
-        const minSalOficial = extraerMin(p.horaSalidaOficial)
-        if (minSalReal >= minSalOficial) {
-          colorS = 'verde'
-        } else {
-          const diffSal = minSalOficial - minSalReal
-          colorS = diffSal <= 10 ? 'naranja' : 'rojo'
-        }
-      } else if (d.estado === 'EN_CURSO') {
-        colorS = 'azul'
+      let subResumenHtml = ''
+      if (groupCriterio === 'PRACTICANTE') {
+        subResumenHtml = `<span class="side-group-hours">${formatearMinutos(grupo.minutosTotal)}</span>`
+      } else if (groupCriterio === 'ESTADO' && grupo.extraMeta) {
+        subResumenHtml = `<span class="side-group-dot dot-${grupo.extraMeta}"></span>`
       }
 
       return `
-        <div class="side-practicante-card">
-          <div class="side-card-top">
-            <span class="side-card-name" onclick="abrirModalDetalleJornada('${p.idPracticante || p.usuario}', '${d.fecha}')" title="Ver detalle exhaustivo de la jornada">
-              ${p.nombre || p.usuario}
-            </span>
-            <div class="side-card-badges">
-              <span class="modal-chip-sede">${p.oficina || 'General'}</span>
-              <span class="card-supervisor-badge" title="Supervisor asignado">
-                ${p.supervisorNombre || p.supervisor || 'General'}
-              </span>
+        <div class="side-group-block ${estaColapsado ? 'collapsed' : ''}">
+          <button
+            type="button"
+            class="side-group-header"
+            onclick="toggleGrupoCostadoCalendario('${keyEsc}')"
+            aria-expanded="${!estaColapsado}"
+          >
+            <div class="side-group-header-left">
+              <span class="side-group-chevron">${estaColapsado ? '▸' : '▾'}</span>
+              ${groupCriterio === 'ESTADO' ? subResumenHtml : ''}
+              <span class="side-group-title">${grupo.title}</span>
             </div>
-          </div>
-
-          <div class="side-card-schedule">
-            <span>Oficial: ${formatearHoraSinSegundos(p.horaEntradaOficial)} - ${formatearHoraSinSegundos(p.horaSalidaOficial)}</span>
-            ${d.fecha ? `<span style="color: var(--slate-400);">( ${d.fecha})</span>` : ''}
-          </div>
-
-          <div class="side-card-times-row">
-            <span class="cal-time-pill pill-${colorE}">E: <strong>${hEnt}</strong></span>
-            <span class="cal-time-pill pill-${colorS}">S: <strong>${hSal}</strong></span>
-            <span class="side-card-total-time ${cumplioMeta ? 'meta-ok' : 'meta-short'}">
-              ${formatearMinutos(minutosTotal)}
-            </span>
-          </div>
-
-          <div class="side-card-footer">
-            ${puntHtml}
-            <button
-              type="button"
-              class="btn-side-detail"
-              onclick="abrirModalDetalleJornada('${p.idPracticante || p.usuario}', '${d.fecha}')"
-              title="Abrir modal con todos los detalles de la jornada"
-            >
-              Ver Detalle ▶
-            </button>
+            <div class="side-group-header-right">
+              ${groupCriterio === 'PRACTICANTE' ? subResumenHtml : ''}
+              <span class="side-group-count">${grupo.items.length}</span>
+            </div>
+          </button>
+          <div class="side-group-body ${estaColapsado ? 'hidden' : ''}">
+            ${itemsOrdenados
+              .map(({ practicante: p, dia: d }) =>
+                renderizarTarjetaJornadaCostado(p, d),
+              )
+              .join('')}
           </div>
         </div>
       `
     })
     .join('')
+}
+
+/**
+ * ==========================================================
+ * TABLA RESUMEN CONSOLIDADA POR PRACTICANTE (DEBAJO DEL CALENDARIO)
+ * ==========================================================
+ */
+function toggleDrilldownPracticanteCalendario(claveP, nombreP) {
+  const claveNorm = String(claveP || '')
+    .trim()
+    .toLowerCase()
+  if (!claveNorm) return
+
+  if (appState.calendar.drilldownPracticanteId === claveNorm) {
+    appState.calendar.drilldownPracticanteId = null
+    appState.calendar.drilldownPracticanteNombre = ''
+    mostrarToast('Mostrando todos los practicantes en el calendario.', 'info')
+  } else {
+    appState.calendar.drilldownPracticanteId = claveNorm
+    appState.calendar.drilldownPracticanteNombre = nombreP || claveP
+    mostrarToast(`Enfocando registros de ${nombreP || claveP}`, 'info')
+  }
+  renderizarPanelCalendario()
+}
+
+function limpiarDrilldownCalendario() {
+  if (!appState.calendar.drilldownPracticanteId) return
+  appState.calendar.drilldownPracticanteId = null
+  appState.calendar.drilldownPracticanteNombre = ''
+  renderizarPanelCalendario()
+}
+
+function ordenarTablaResumenCalendario(columna) {
+  if (!columna) return
+  if (appState.calendar.resumenSortCol === columna) {
+    appState.calendar.resumenSortDir =
+      appState.calendar.resumenSortDir === 'asc' ? 'desc' : 'asc'
+  } else {
+    appState.calendar.resumenSortCol = columna
+    // Dirección inicial más útil por tipo de columna
+    if (
+      columna === 'tardanzas' ||
+      columna === 'faltas' ||
+      columna === 'permisos' ||
+      columna === 'aTiempo' ||
+      columna === 'subtotal' ||
+      columna === 'meta'
+    ) {
+      appState.calendar.resumenSortDir = 'desc'
+    } else {
+      // nombre, supervisor, balance (peores déficits arriba primero)
+      appState.calendar.resumenSortDir = 'asc'
+    }
+  }
+  renderizarPanelCalendario()
+}
+
+function cumpleFiltrosBasePracticanteCalendario(p) {
+  const filtroSup = (appState.filtroSupervisor || 'TODOS').trim().toLowerCase()
+  const filtroSede = (appState.calendar.filtroSede || 'TODAS')
+    .trim()
+    .toUpperCase()
+  const filtroTxt = (appState.filtroTextoPracticante || '').trim().toLowerCase()
+
+  if (appState.esAdmin && filtroSup !== 'todos') {
+    const pSupId = String(p.supervisor || '')
+      .trim()
+      .toLowerCase()
+    const pSupNom = String(p.supervisorNombre || '')
+      .trim()
+      .toLowerCase()
+    const pSupAsig = String(p.supervisorAsignado || '')
+      .trim()
+      .toLowerCase()
+    const coincide =
+      pSupId === filtroSup ||
+      pSupNom === filtroSup ||
+      pSupAsig === filtroSup ||
+      (p.supervisor && String(p.supervisor).toLowerCase().includes(filtroSup))
+    if (!coincide) return false
+  }
+
+  if (filtroSede !== 'TODAS') {
+    const ofi = String(p.oficina || '').toUpperCase()
+    if (ofi !== filtroSede && !ofi.includes(filtroSede)) return false
+  }
+
+  if (filtroTxt) {
+    const nom = String(p.nombre || '').toLowerCase()
+    const usr = String(p.usuario || '').toLowerCase()
+    const id = String(p.idPracticante || '').toLowerCase()
+    const sup = String(p.supervisorNombre || p.supervisor || '').toLowerCase()
+    const ofi = String(p.oficina || '').toLowerCase()
+    const coincide =
+      nom.includes(filtroTxt) ||
+      usr.includes(filtroTxt) ||
+      id.includes(filtroTxt) ||
+      sup.includes(filtroTxt) ||
+      ofi.includes(filtroTxt)
+    if (!coincide) return false
+  }
+
+  return true
+}
+
+function renderizarTablaResumenCalendario(mapaJornadasPeriodo, periodo) {
+  const tbody = document.getElementById('tabla-calendario-resumen-body')
+  const tfoot = document.getElementById('tabla-calendario-resumen-foot')
+  const badgePeriodo = document.getElementById('cal-summary-period-badge')
+  const pillDias = document.getElementById('cal-summary-days-pill')
+
+  if (!tbody) return
+
+  const diasHabiles = contarDiasHabilesTranscurridos(
+    periodo.inicio,
+    periodo.fin,
+  )
+  if (badgePeriodo) {
+    badgePeriodo.textContent = periodo.etiqueta
+  }
+  if (pillDias) {
+    pillDias.textContent = `${diasHabiles} ${diasHabiles === 1 ? 'día hábil transcurrido' : 'días hábiles transcurridos'}`
+  }
+
+  // 1. Construir catálogo único de practicantes que cumplen filtros de Supervisor, Sede y Texto
+  const statsMap = new Map()
+  const registrarPracticanteBase = (p) => {
+    if (!p || !cumpleFiltrosBasePracticanteCalendario(p)) return null
+    const clave = obtenerClavePracticante(p)
+    if (!clave) return null
+    if (!statsMap.has(clave)) {
+      statsMap.set(clave, {
+        clave,
+        idPracticante: p.idPracticante || p.usuario || clave,
+        nombre: p.nombre || p.usuario || clave,
+        supervisor:
+          p.supervisorNombre ||
+          p.supervisorAsignado ||
+          p.supervisor ||
+          'General',
+        oficina: p.oficina || 'General',
+        metaDiariaMinutos: Number(p.metaDiariaMinutos) || 240,
+        aTiempoPuro: 0,
+        tolerancia: 0,
+        aTiempo: 0,
+        tardanzas: 0,
+        faltas: 0,
+        permisos: 0,
+        feriados: 0,
+        enCurso: 0,
+        subtotalMinutos: 0,
+        metaMinutos: 0,
+        balanceMinutos: 0,
+        estadosEncontrados: new Set(),
+      })
+    }
+    return statsMap.get(clave)
+  }
+
+  // Incluir todos los practicantes activos conocidos (aunque tengan 0 registros en el periodo)
+  ;(appState.practicantes || []).forEach((p) => registrarPracticanteBase(p))
+
+  // 2. Acumular métricas por cada jornada real del periodo
+  Object.keys(mapaJornadasPeriodo || {}).forEach((fecha) => {
+    const lista = mapaJornadasPeriodo[fecha] || []
+    lista.forEach(({ practicante: p, dia: d }) => {
+      const stat = registrarPracticanteBase(p)
+      if (!stat) return
+
+      const estFiltro = determinarEstadoFiltro(d, p)
+      stat.estadosEncontrados.add(estFiltro)
+
+      const estadoRaw = String(d.estado || '').toUpperCase()
+      if (estadoRaw === 'FERIADO') {
+        stat.feriados++
+        stat.subtotalMinutos += Number(d.minutos || 0)
+      } else if (estadoRaw === 'PERMISO_COMPUTADO') {
+        stat.permisos++
+        stat.subtotalMinutos += Number(d.minutos || 0)
+      } else if (estadoRaw === 'FALTA') {
+        stat.faltas++
+      } else if (estadoRaw === 'EN_CURSO') {
+        stat.enCurso++
+        const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
+        if (punt && punt.nivel === 'rojo') {
+          stat.tardanzas++
+        } else if (punt && punt.nivel === 'naranja') {
+          stat.tolerancia++
+          stat.aTiempo++
+        } else if (d.horaEntradaReal || d.entrada) {
+          stat.aTiempoPuro++
+          stat.aTiempo++
+        }
+      } else if (estadoRaw === 'COMPLETADO' || d.horaEntradaReal || d.entrada) {
+        const punt = d.puntualidad || obtenerPuntualidad(d, p, 5)
+        if (punt && punt.nivel === 'rojo') {
+          stat.tardanzas++
+        } else if (punt && punt.nivel === 'naranja') {
+          stat.tolerancia++
+          stat.aTiempo++
+        } else {
+          stat.aTiempoPuro++
+          stat.aTiempo++
+        }
+        if (estadoRaw === 'COMPLETADO') {
+          stat.subtotalMinutos += Number(d.minutos || 0)
+        }
+      }
+    })
+  })
+
+  // 3. Calcular Meta (días hábiles Lun-Vie transcurridos × meta diaria) y Balance
+  const filtroEst = (appState.calendar.filtroEstado || 'TODOS')
+    .trim()
+    .toUpperCase()
+
+  let filas = Array.from(statsMap.values()).map((s) => {
+    s.metaMinutos = diasHabiles * s.metaDiariaMinutos
+    s.balanceMinutos = s.subtotalMinutos - s.metaMinutos
+    return s
+  })
+
+  // Si hay un filtro de Estado activo (ej. Tardanzas o Faltas), mostrar los practicantes que coinciden con ese estado
+  if (filtroEst !== 'TODOS') {
+    filas = filas.filter((s) => s.estadosEncontrados.has(filtroEst))
+  }
+
+  // 4. Ordenar según columna y dirección activas
+  const sortCol = appState.calendar.resumenSortCol || 'nombre'
+  const sortDir = appState.calendar.resumenSortDir === 'desc' ? -1 : 1
+
+  filas.sort((a, b) => {
+    let cmp = 0
+    if (sortCol === 'nombre') {
+      cmp = a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+    } else if (sortCol === 'supervisor') {
+      cmp =
+        a.supervisor.localeCompare(b.supervisor, 'es', {
+          sensitivity: 'base',
+        }) || a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+    } else if (sortCol === 'aTiempo') {
+      cmp = a.aTiempo - b.aTiempo
+    } else if (sortCol === 'tardanzas') {
+      cmp = a.tardanzas - b.tardanzas
+    } else if (sortCol === 'faltas') {
+      cmp = a.faltas - b.faltas
+    } else if (sortCol === 'permisos') {
+      cmp = a.permisos - b.permisos
+    } else if (sortCol === 'subtotal') {
+      cmp = a.subtotalMinutos - b.subtotalMinutos
+    } else if (sortCol === 'meta') {
+      cmp = a.metaMinutos - b.metaMinutos
+    } else if (sortCol === 'balance') {
+      cmp = a.balanceMinutos - b.balanceMinutos
+    }
+    if (cmp === 0) {
+      return a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })
+    }
+    return cmp * sortDir
+  })
+
+  // Actualizar indicadores visuales de orden en los encabezados
+  const ths = document.querySelectorAll(
+    '.cal-summary-table thead th.sortable-th',
+  )
+  ths.forEach((th) => {
+    const col = th.getAttribute('data-sort')
+    const ind = th.querySelector('.sort-indicator')
+    if (col === sortCol) {
+      th.classList.add('sort-active')
+      if (ind) ind.textContent = sortDir === 1 ? '▲' : '▼'
+    } else {
+      th.classList.remove('sort-active')
+      if (ind) ind.textContent = '⇅'
+    }
+  })
+
+  if (filas.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="9" style="text-align: center; padding: 32px; color: var(--slate-400);">
+          No hay practicantes que coincidan con el rango y filtros seleccionados.
+        </td>
+      </tr>
+    `
+    if (tfoot) tfoot.innerHTML = ''
+    return
+  }
+
+  const drilldownId = appState.calendar.drilldownPracticanteId
+
+  let totATiempo = 0
+  let totTol = 0
+  let totTardanzas = 0
+  let totFaltas = 0
+  let totPermisos = 0
+  let totSubtotal = 0
+  let totMeta = 0
+
+  tbody.innerHTML = filas
+    .map((s) => {
+      totATiempo += s.aTiempo
+      totTol += s.tolerancia
+      totTardanzas += s.tardanzas
+      totFaltas += s.faltas
+      totPermisos += s.permisos
+      totSubtotal += s.subtotalMinutos
+      totMeta += s.metaMinutos
+
+      const esSeleccionado = drilldownId && drilldownId === s.clave
+      const estaAtenuado = drilldownId && !esSeleccionado
+
+      let saldoHtml = `<span class="cell-balance-zero">Al día</span>`
+      if (s.balanceMinutos > 0) {
+        saldoHtml = `<span class="cell-balance-pos">+${formatearMinutos(s.balanceMinutos)}</span>`
+      } else if (s.balanceMinutos < 0) {
+        saldoHtml = `<span class="cell-balance-neg">${formatearMinutos(s.balanceMinutos)}</span>`
+      }
+
+      const tolTitle =
+        s.tolerancia > 0
+          ? `${s.aTiempoPuro} temprano + ${s.tolerancia} en tolerancia (5 min)`
+          : `${s.aTiempoPuro} llegadas temprano`
+
+      const feriadoSub =
+        s.feriados > 0
+          ? `<span class="cal-sum-sub-tag" title="${s.feriados} feriado(s) computado(s)">+${s.feriados} fer.</span>`
+          : ''
+
+      const claveEsc = escaparAttrJS(s.clave)
+      const nombreEsc = escaparAttrJS(s.nombre)
+
+      return `
+        <tr
+          class="cal-summary-row ${esSeleccionado ? 'row-drilldown-active' : ''} ${estaAtenuado ? 'row-drilldown-dimmed' : ''}"
+          onclick="toggleDrilldownPracticanteCalendario('${claveEsc}', '${nombreEsc}')"
+          title="${esSeleccionado ? 'Clic para volver a ver todos los practicantes' : `Clic para filtrar el calendario solo para ${s.nombre}`}"
+        >
+          <td>
+            <div class="cal-sum-prac-name">
+              <strong>${s.nombre}</strong>
+              ${esSeleccionado ? '<span class="cal-sum-focus-tag">Enfocado</span>' : ''}
+            </div>
+            <div class="cal-sum-prac-sub">${s.oficina}</div>
+          </td>
+          <td>
+            <span class="card-supervisor-badge" style="font-size: 0.74rem;">${s.supervisor}</span>
+          </td>
+          <td class="text-center" title="${tolTitle}">
+            <span class="cal-count-pill ${s.aTiempo > 0 ? 'pill-count-verde' : 'pill-count-cero'}">${s.aTiempo}</span>
+            ${s.tolerancia > 0 ? `<div class="cal-count-hint">${s.tolerancia} tol.</div>` : ''}
+          </td>
+          <td class="text-center">
+            <span class="cal-count-pill ${s.tardanzas > 0 ? 'pill-count-rojo' : 'pill-count-cero'}">${s.tardanzas}</span>
+          </td>
+          <td class="text-center">
+            <span class="cal-count-pill ${s.faltas > 0 ? 'pill-count-rojo-fuerte' : 'pill-count-cero'}">${s.faltas}</span>
+          </td>
+          <td class="text-center">
+            <span class="cal-count-pill ${s.permisos > 0 ? 'pill-count-morado' : 'pill-count-cero'}">${s.permisos}</span>
+            ${feriadoSub}
+          </td>
+          <td class="text-center">
+            <strong>${formatearMinutos(s.subtotalMinutos)}</strong>
+          </td>
+          <td class="text-center" style="color: var(--slate-500);">
+            ${formatearMinutos(s.metaMinutos)}
+          </td>
+          <td class="text-center">
+            ${saldoHtml}
+          </td>
+        </tr>
+      `
+    })
+    .join('')
+
+  if (tfoot) {
+    const totBalance = totSubtotal - totMeta
+    let totBalanceHtml = `<span class="cell-balance-zero">Al día</span>`
+    if (totBalance > 0) {
+      totBalanceHtml = `<span class="cell-balance-pos">+${formatearMinutos(totBalance)}</span>`
+    } else if (totBalance < 0) {
+      totBalanceHtml = `<span class="cell-balance-neg">${formatearMinutos(totBalance)}</span>`
+    }
+
+    tfoot.innerHTML = `
+      <tr class="cal-summary-total-row">
+        <td colspan="2"><strong>Total (${filas.length} ${filas.length === 1 ? 'practicante' : 'practicantes'})</strong></td>
+        <td class="text-center"><strong>${totATiempo}</strong>${totTol > 0 ? ` <span class="cal-count-hint">(${totTol} tol.)</span>` : ''}</td>
+        <td class="text-center"><strong>${totTardanzas}</strong></td>
+        <td class="text-center"><strong>${totFaltas}</strong></td>
+        <td class="text-center"><strong>${totPermisos}</strong></td>
+        <td class="text-center"><strong>${formatearMinutos(totSubtotal)}</strong></td>
+        <td class="text-center"><strong>${formatearMinutos(totMeta)}</strong></td>
+        <td class="text-center"><strong>${totBalanceHtml}</strong></td>
+      </tr>
+    `
+  }
 }
 
 /**
@@ -4209,6 +5948,16 @@ function sincronizarChipsEstado(estadoActivo) {
 }
 
 function restablecerFiltrosCalendario() {
+  const semanaDefault = obtenerRangoSemanaActualCalendario(appState.fechaHoy)
+  appState.calendar.currentYear = semanaDefault.currentYear
+  appState.calendar.currentMonth = semanaDefault.currentMonth
+  appState.calendar.rangoActivo = true
+  appState.calendar.fechaInicio = semanaDefault.inicio
+  appState.calendar.fechaFin = semanaDefault.fin
+  appState.calendar.presetActivo = 'SEMANA'
+  appState.calendar.selectedDateStr = null
+  appState.calendar.drilldownPracticanteId = null
+  appState.calendar.drilldownPracticanteNombre = ''
   appState.calendar.filtroSede = 'TODAS'
   appState.calendar.filtroEstado = 'TODOS'
   appState.filtroTextoPracticante = ''
@@ -4217,12 +5966,11 @@ function restablecerFiltrosCalendario() {
   const selSede = document.getElementById('filtro-cal-sede')
   const selEstado = document.getElementById('filtro-cal-estado')
   const inputSearch = document.getElementById('input-busqueda-practicante')
-  const selSup = document.getElementById('select-filtro-supervisor')
 
   if (selSede) selSede.value = 'TODAS'
   if (selEstado) selEstado.value = 'TODOS'
   if (inputSearch) inputSearch.value = ''
-  if (selSup) selSup.value = 'TODOS'
+  poblarSelectorFiltroSupervisores()
 
   const btnLimpiar = document.getElementById('btn-limpiar-busqueda-p')
   if (btnLimpiar) btnLimpiar.style.display = 'none'
@@ -4259,10 +6007,8 @@ function abrirModalDetalleJornada(practicanteId, fechaStr) {
   let practicante = null
   let dia = null
 
-  // 1. Buscar en cache de semanas
-  const semanas = Object.values(appState.cacheReporteSemanal || {})
-  for (const lista of semanas) {
-    if (!Array.isArray(lista)) continue
+  const buscarEnListaSemanas = (lista) => {
+    if (!Array.isArray(lista)) return false
     const pFound = lista.find(
       (p) =>
         (p.idPracticante &&
@@ -4276,12 +6022,26 @@ function abrirModalDetalleJornada(practicanteId, fechaStr) {
       if (dFound) {
         practicante = pFound
         dia = dFound
-        break
+        return true
       }
+    }
+    return false
+  }
+
+  // 1. Buscar primero en la semana actualmente visible en Reporte Semanal
+  if (appState.practicantesReporteSemana) {
+    buscarEnListaSemanas(appState.practicantesReporteSemana)
+  }
+
+  // 2. Buscar en caché de semanas
+  if (!practicante) {
+    const semanas = Object.values(appState.cacheReporteSemanal || {})
+    for (const lista of semanas) {
+      if (buscarEnListaSemanas(lista)) break
     }
   }
 
-  // 2. Si no se encontró en semanas, buscar en appState.practicantes (hoy)
+  // 3. Si no se encontró en semanas, buscar en appState.practicantes (hoy)
   if (!practicante && appState.practicantes) {
     const pFound = appState.practicantes.find(
       (p) =>
@@ -4408,9 +6168,17 @@ function abrirModalDetalleJornada(practicanteId, fechaStr) {
     const metaMin = practicante.metaDiariaMinutos || 240
     const minutosComp = dia.minutos || 0
     const cumplioMeta = minutosComp >= metaMin
-    const metaBadge = cumplioMeta
-      ? '<span class="cell-pill cell-completed">Meta Cumplida</span>'
-      : '<span class="cell-pill cell-incident">Horas Incompletas</span>'
+    const sinRegistroDia =
+      hEntradaReal === '--' &&
+      hSalidaReal === '--' &&
+      !inc &&
+      dia.estado !== 'FERIADO' &&
+      dia.estado !== 'PERMISO_COMPUTADO'
+    const metaBadge = sinRegistroDia
+      ? '<span class="cell-pill cell-pending">Sin registro</span>'
+      : cumplioMeta
+        ? '<span class="cell-pill cell-completed">Meta Cumplida</span>'
+        : '<span class="cell-pill cell-incident">Horas Incompletas</span>'
 
     // Formatear modo y supervisor de registro de forma unificada si coinciden
     const nomSupEnt = resolverNombreSupervisor(regPorEnt, practicante)
@@ -4535,6 +6303,36 @@ function abrirModalDetalleJornada(practicanteId, fechaStr) {
       : null)
   const hEntModal = dia.horaEntradaReal || (entModal ? entModal.hora : '')
   const hSalModal = dia.horaSalidaReal || (salModal ? salModal.hora : '')
+  const incModal =
+    dia.incidencia ||
+    (practicante.incidencia && dia.fecha === obtenerFechaHoyISO()
+      ? practicante.incidencia
+      : null)
+
+  // Ajustar texto del botón de edición según si el día ya tiene registros o está vacío
+  const btnAbrirEdicion = document.getElementById('btn-abrir-edicion-jornada')
+  if (btnAbrirEdicion) {
+    const esDiaSinRegistro = !hEntModal && !hSalModal && !incModal
+    btnAbrirEdicion.innerHTML = `
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        style="margin-right: 2px; vertical-align: middle"
+      >
+        <path
+          d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"
+        ></path>
+        <path
+          d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"
+        ></path>
+      </svg>
+      ${esDiaSinRegistro ? 'Registrar Jornada' : 'Editar Jornada'}
+    `
+  }
 
   const inputFecha = document.getElementById('edit-jornada-fecha')
   const inputEntrada = document.getElementById('edit-jornada-entrada')
@@ -4792,6 +6590,21 @@ async function guardarEdicionJornada() {
     return
   }
 
+  const esDiaSinRegistro =
+    !dia.entrada &&
+    !dia.salida &&
+    !dia.incidencia &&
+    !dia.horaEntradaReal &&
+    !dia.horaSalidaReal
+  if (esDiaSinRegistro && !horaEntrada && !horaSalida) {
+    mostrarToast(
+      'Debes ingresar al menos una hora de entrada o salida para registrar la jornada.',
+      'warning',
+    )
+    if (inputEntrada) inputEntrada.focus()
+    return
+  }
+
   if (horaEntrada && horaSalida) {
     const diff = calcularMinutosEntreHoras(horaSalida, horaEntrada)
     if (diff <= 0) {
@@ -4858,44 +6671,155 @@ async function guardarEdicionJornada() {
       practicante.usuario ||
       ''
     ).toLowerCase()
-
-    // 1. Si la fecha corresponde a hoy, actualizar appState.practicantes
     const hoyISO = obtenerFechaHoyISO()
-    if (j.fecha === hoyISO || dia.fecha === hoyISO) {
-      const pIndex = (appState.practicantes || []).findIndex(
-        (item) =>
-          (item.idPracticante &&
-            item.idPracticante.toLowerCase() === pIdTarget) ||
-          (item.usuario && item.usuario.toLowerCase() === pIdTarget),
-      )
-      if (pIndex >= 0) {
-        const pHoy = appState.practicantes[pIndex]
+
+    // Si el usuario cambió la fecha del registro a un día distinto, sincronizar limpio desde Sheets
+    if (j.fecha && dia.fecha && j.fecha !== dia.fecha) {
+      cerrarModalDetalleJornada()
+      await recargarDatos()
+      return
+    }
+
+    const actualizarPracticanteEnLista = (pItem) => {
+      if (!pItem) return
+
+      // 1. Si corresponde a hoy, actualizar propiedades directas de hoy
+      if (j.fecha === hoyISO || dia.fecha === hoyISO) {
         if (j.horaEntrada) {
-          pHoy.entrada = {
-            idRegistro: pHoy.entrada?.idRegistro || 'EDITADO',
+          pItem.entrada = {
+            idRegistro: pItem.entrada?.idRegistro || 'EDITADO',
             hora: j.horaEntrada,
             modo: 'EDITADO',
+            registradoPor: supervisorId,
             observacion: j.observacionesEntrada || motivo,
           }
         }
         if (j.horaSalida) {
-          pHoy.salida = {
-            idRegistro: pHoy.salida?.idRegistro || 'EDITADO',
+          pItem.salida = {
+            idRegistro: pItem.salida?.idRegistro || 'EDITADO',
             hora: j.horaSalida,
             modo: 'EDITADO',
+            registradoPor: supervisorId,
             observacion: j.observacionesSalida || motivo,
           }
-          pHoy.minutosHoy = j.minutosTrabajados || 0
+          pItem.minutosHoy = j.minutosTrabajados || 0
         }
-        if (pHoy.incidencia && (j.horaEntrada || j.horaSalida)) {
-          pHoy.incidencia = null
+        if (pItem.incidencia && (j.horaEntrada || j.horaSalida)) {
+          pItem.incidencia = null
+        }
+      }
+
+      // 2. Actualizar entrada del desglose semanal
+      if (Array.isArray(pItem.desgloseSemanal)) {
+        const diaFound = pItem.desgloseSemanal.find(
+          (d) => d.fecha === (j.fecha || dia.fecha),
+        )
+        if (diaFound) {
+          const metaDiaria = pItem.metaDiariaMinutos || 240
+          const fechaDia = j.fecha || diaFound.fecha
+          diaFound.fecha = fechaDia
+          diaFound.horaEntradaReal = j.horaEntrada || null
+          diaFound.horaSalidaReal = j.horaSalida || null
+
+          if (j.horaEntrada || j.horaSalida) {
+            diaFound.incidencia = null
+          }
+
+          if (j.horaEntrada && j.horaSalida) {
+            diaFound.minutos = j.minutosTrabajados || 0
+            diaFound.estado = 'COMPLETADO'
+            diaFound.horasFormateadas =
+              j.horasTrabajadas || formatearMinutosHHMM(diaFound.minutos)
+          } else if (j.horaEntrada && !j.horaSalida) {
+            if (fechaDia === hoyISO) {
+              const ahoraStr = new Date().toLocaleTimeString('es-PE', {
+                hour12: false,
+              })
+              diaFound.minutos = calcularMinutosEntreHoras(
+                ahoraStr,
+                j.horaEntrada,
+              )
+              diaFound.estado = 'EN_CURSO'
+              diaFound.horasFormateadas = `En curso (${formatearMinutosHHMM(diaFound.minutos)})`
+            } else if (fechaDia < hoyISO) {
+              diaFound.minutos = metaDiaria
+              diaFound.estado = 'COMPLETADO'
+              diaFound.horasFormateadas = formatearMinutosHHMM(metaDiaria)
+            } else {
+              diaFound.minutos = 0
+              diaFound.estado = 'EN_CURSO'
+              diaFound.horasFormateadas = 'En curso'
+            }
+          } else if (!j.horaEntrada && j.horaSalida) {
+            diaFound.minutos = j.minutosTrabajados || 0
+            diaFound.estado = 'COMPLETADO'
+            diaFound.horasFormateadas =
+              j.horasTrabajadas || formatearMinutosHHMM(diaFound.minutos)
+          } else {
+            diaFound.minutos = 0
+            diaFound.estado = fechaDia < hoyISO ? 'NO_REGISTRADO' : 'EN_ESPERA'
+            diaFound.horasFormateadas = '--'
+          }
+
+          diaFound.cumplioMeta = (diaFound.minutos || 0) >= metaDiaria
+          diaFound.entrada = j.horaEntrada
+            ? {
+                idRegistro: diaFound.entrada?.idRegistro || 'EDITADO',
+                hora: j.horaEntrada,
+                modo: 'EDITADO',
+                registradoPor: supervisorId,
+                observacion: j.observacionesEntrada || motivo,
+              }
+            : null
+          diaFound.salida = j.horaSalida
+            ? {
+                idRegistro: diaFound.salida?.idRegistro || 'EDITADO',
+                hora: j.horaSalida,
+                modo: 'EDITADO',
+                registradoPor: supervisorId,
+                observacion: j.observacionesSalida || motivo,
+              }
+            : null
+
+          // Recalcular puntualidad desde cero con la nueva hora de entrada
+          diaFound.puntualidad = null
+          diaFound.puntualidad = obtenerPuntualidad(diaFound, pItem, 5)
+
+          // Recalcular total y balance semanal con las mismas reglas del backend
+          const totalMin = pItem.desgloseSemanal.reduce((acc, d) => {
+            if (d.estado === 'EN_CURSO') return acc
+            return acc + (d.minutos || 0)
+          }, 0)
+          pItem.minutosSemanaTotal = totalMin
+
+          const metaSemanal = pItem.metaSemanalMinutos || metaDiaria * 5
+          const diaHoyIdx = pItem.desgloseSemanal.findIndex(
+            (d) => d.fecha === hoyISO,
+          )
+          const ultimoDia =
+            pItem.desgloseSemanal[pItem.desgloseSemanal.length - 1]
+          if (diaHoyIdx >= 0) {
+            pItem.saldoSemanalMinutos = totalMin - metaDiaria * (diaHoyIdx + 1)
+          } else if (ultimoDia && ultimoDia.fecha < hoyISO) {
+            pItem.saldoSemanalMinutos = totalMin - metaSemanal
+          } else {
+            pItem.saldoSemanalMinutos = 0
+          }
+          pItem.porcentajeSemana = Math.min(
+            100,
+            Math.round((totalMin / metaSemanal) * 100),
+          )
         }
       }
     }
 
-    // 2. Actualizar desglose semanal en cache de reportes
-    const semanas = Object.values(appState.cacheReporteSemanal || {})
-    semanas.forEach((lista) => {
+    const objetosActualizados = new Set()
+    const listasCandidatas = [
+      appState.practicantes,
+      appState.practicantesReporteSemana,
+      ...Object.values(appState.cacheReporteSemanal || {}),
+    ]
+    listasCandidatas.forEach((lista) => {
       if (!Array.isArray(lista)) return
       const pFound = lista.find(
         (item) =>
@@ -4903,40 +6827,9 @@ async function guardarEdicionJornada() {
             item.idPracticante.toLowerCase() === pIdTarget) ||
           (item.usuario && item.usuario.toLowerCase() === pIdTarget),
       )
-      if (pFound && pFound.desgloseSemanal) {
-        const diaFound = pFound.desgloseSemanal.find(
-          (d) => d.fecha === dia.fecha || d.fecha === j.fecha,
-        )
-        if (diaFound) {
-          diaFound.fecha = j.fecha || diaFound.fecha
-          diaFound.horaEntradaReal = j.horaEntrada || null
-          diaFound.horaSalidaReal = j.horaSalida || null
-          diaFound.minutos = j.minutosTrabajados || 0
-          diaFound.horasFormateadas =
-            j.horasTrabajadas || (j.horaEntrada ? 'En curso' : '--')
-          diaFound.estado = j.horaSalida
-            ? 'COMPLETADO'
-            : j.horaEntrada
-              ? 'EN_CURSO'
-              : 'NO_REGISTRADO'
-          diaFound.cumplioMeta =
-            (j.minutosTrabajados || 0) >= (pFound.metaDiariaMinutos || 240)
-          diaFound.entrada = j.horaEntrada
-            ? { hora: j.horaEntrada, modo: 'EDITADO' }
-            : null
-          diaFound.salida = j.horaSalida
-            ? { hora: j.horaSalida, modo: 'EDITADO' }
-            : null
-
-          // Recalcular total semanal
-          const totalMin = pFound.desgloseSemanal.reduce(
-            (acc, d) => acc + (d.minutos || 0),
-            0,
-          )
-          pFound.minutosSemanaTotal = totalMin
-          pFound.saldoSemanalMinutos =
-            totalMin - (pFound.metaDiariaMinutos || 240) * 5
-        }
+      if (pFound && !objetosActualizados.has(pFound)) {
+        objetosActualizados.add(pFound)
+        actualizarPracticanteEnLista(pFound)
       }
     })
 
@@ -5566,5 +7459,972 @@ async function ejecutarCambioPassword(e) {
       btnGuardar.textContent = 'Guardar Contraseña'
     }
     mostrarToast(err.message || 'Error al cambiar la contraseña.', 'error')
+  }
+}
+
+// ==========================================================
+// GESTIÓN DE USUARIOS Y PRACTICANTES (ADMINISTRADOR)
+// ==========================================================
+
+function escaparHTMLUsuarios(str) {
+  return String(str === undefined || str === null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+async function cargarGestionUsuarios(forzar = false) {
+  if (!appState.esAdmin || !appState.supervisor) return
+
+  if (appState.gestionUsuarios.cargado && !forzar) {
+    renderizarPanelUsuarios()
+    return
+  }
+
+  if (appState.gestionUsuarios.cargando && !forzar) return
+
+  const loadingBox = document.getElementById('usuarios-loading-box')
+  if (loadingBox) loadingBox.classList.remove('hidden')
+
+  const versionReq = appState.recargaVersion
+  appState.gestionUsuarios.cargando = true
+
+  try {
+    const res = await llamarAppsScript(
+      {
+        accion: 'obtener_gestion_usuarios',
+        usuario: obtenerIdentificadorSupervisorActual(),
+      },
+      false,
+    )
+
+    if (versionReq !== appState.recargaVersion) return
+
+    if (res && res.success) {
+      appState.gestionUsuarios.administradores = res.administradores || []
+      appState.gestionUsuarios.otrosUsuarios = res.otrosUsuarios || []
+      appState.gestionUsuarios.practicantes = res.practicantes || []
+      appState.gestionUsuarios.oficinasDisponibles =
+        res.oficinasDisponibles || []
+      appState.gestionUsuarios.cargado = true
+
+      poblarOficinasGestionUsuarios()
+      renderizarPanelUsuarios()
+    }
+  } catch (err) {
+    if (versionReq !== appState.recargaVersion) return
+    mostrarToast(
+      err.message || 'No se pudo cargar el listado de usuarios.',
+      'error',
+    )
+  } finally {
+    if (loadingBox) loadingBox.classList.add('hidden')
+    if (versionReq === appState.recargaVersion) {
+      appState.gestionUsuarios.cargando = false
+    }
+  }
+}
+
+function poblarOficinasGestionUsuarios() {
+  const selOfi = document.getElementById('usuarios-filtro-oficina')
+  const datalist = document.getElementById('datalist-oficinas-gestion')
+  const oficinas = appState.gestionUsuarios.oficinasDisponibles || []
+
+  if (selOfi) {
+    const prev = appState.gestionUsuarios.filtroOficina || 'TODAS'
+    let html = '<option value="TODAS">Todas las Oficinas</option>'
+    oficinas.forEach((ofi) => {
+      const esc = escaparHTMLUsuarios(ofi)
+      html += `<option value="${esc}">${esc}</option>`
+    })
+    selOfi.innerHTML = html
+    if (prev === 'TODAS' || oficinas.includes(prev)) {
+      selOfi.value = prev
+    } else {
+      selOfi.value = 'TODAS'
+      appState.gestionUsuarios.filtroOficina = 'TODAS'
+    }
+  }
+
+  if (datalist) {
+    datalist.innerHTML = oficinas
+      .map((ofi) => `<option value="${escaparHTMLUsuarios(ofi)}"></option>`)
+      .join('')
+  }
+}
+
+function cambiarFiltroGrupoUsuarios(grupo) {
+  appState.gestionUsuarios.filtroGrupo = grupo || 'TODOS'
+  const btns = document.querySelectorAll(
+    '#usuarios-group-pills .cal-preset-btn',
+  )
+  btns.forEach((b) => {
+    if (b.getAttribute('data-grupo') === appState.gestionUsuarios.filtroGrupo) {
+      b.classList.add('active')
+    } else {
+      b.classList.remove('active')
+    }
+  })
+  renderizarPanelUsuarios()
+}
+
+function filtrarGestionUsuarios() {
+  const inp = document.getElementById('usuarios-busqueda-input')
+  const selEstado = document.getElementById('usuarios-filtro-estado')
+  const selOfi = document.getElementById('usuarios-filtro-oficina')
+  const btnClear = document.getElementById('btn-limpiar-busqueda-usuarios')
+
+  appState.gestionUsuarios.filtroTexto = inp
+    ? inp.value.trim().toLowerCase()
+    : ''
+  appState.gestionUsuarios.filtroEstado = selEstado ? selEstado.value : 'ACTIVO'
+  appState.gestionUsuarios.filtroOficina = selOfi ? selOfi.value : 'TODAS'
+
+  if (btnClear) {
+    btnClear.style.display = appState.gestionUsuarios.filtroTexto
+      ? 'block'
+      : 'none'
+  }
+
+  renderizarPanelUsuarios()
+}
+
+function limpiarBusquedaGestionUsuarios() {
+  const inp = document.getElementById('usuarios-busqueda-input')
+  if (inp) inp.value = ''
+  filtrarGestionUsuarios()
+}
+
+function renderizarPanelUsuarios() {
+  if (!appState.esAdmin) return
+
+  const superActivo = !!(appState.modoSuperAdmin && esElegibleSuperAdmin())
+  const subEl = document.getElementById('usuarios-subtitulo-oficina')
+  if (subEl) {
+    subEl.textContent = superActivo
+      ? 'Modo Super Administrador — Gestión de administradores, supervisores y practicantes de todas las oficinas.'
+      : `Control de administradores, personal supervisor y practicantes — Oficina: ${appState.supervisor?.oficina || 'General'}.`
+  }
+
+  // Mostrar/ocultar filtro y columna de Oficina según Modo Super Admin
+  const wrapFiltroOfi = document.getElementById('usuarios-filtro-oficina-wrap')
+  if (wrapFiltroOfi) {
+    if (superActivo) wrapFiltroOfi.classList.remove('hidden')
+    else wrapFiltroOfi.classList.add('hidden')
+  }
+  document.querySelectorAll('.col-usuarios-oficina').forEach((th) => {
+    if (superActivo) th.classList.remove('hidden')
+    else th.classList.add('hidden')
+  })
+
+  const adminsAll = appState.gestionUsuarios.administradores || []
+  const otrosAll = appState.gestionUsuarios.otrosUsuarios || []
+  const pracsAll = appState.gestionUsuarios.practicantes || []
+
+  // Actualizar KPIs globales (activos / total)
+  const adminsAct = adminsAll.filter((u) => u.estado === 'Activo').length
+  const otrosAct = otrosAll.filter((u) => u.estado === 'Activo').length
+  const pracsAct = pracsAll.filter((p) => p.estado === 'Activo').length
+
+  const elKpiA = document.getElementById('usuarios-kpi-admins')
+  const elKpiASub = document.getElementById('usuarios-kpi-admins-sub')
+  const elKpiO = document.getElementById('usuarios-kpi-otros')
+  const elKpiOSub = document.getElementById('usuarios-kpi-otros-sub')
+  const elKpiP = document.getElementById('usuarios-kpi-practicantes')
+  const elKpiPSub = document.getElementById('usuarios-kpi-practicantes-sub')
+
+  if (elKpiA) elKpiA.textContent = adminsAct
+  if (elKpiASub)
+    elKpiASub.textContent = `Administradores activos (${adminsAll.length} total)`
+  if (elKpiO) elKpiO.textContent = otrosAct
+  if (elKpiOSub)
+    elKpiOSub.textContent = `Supervisores / Aux. / Eje. activos (${otrosAll.length} total)`
+  if (elKpiP) elKpiP.textContent = pracsAct
+  if (elKpiPSub)
+    elKpiPSub.textContent = `Practicantes activos (${pracsAll.length} total)`
+
+  const filtroGrupo = appState.gestionUsuarios.filtroGrupo || 'TODOS'
+  const filtroEstado = (
+    appState.gestionUsuarios.filtroEstado || 'ACTIVO'
+  ).toUpperCase()
+  const filtroOfi = superActivo
+    ? appState.gestionUsuarios.filtroOficina || 'TODAS'
+    : 'TODAS'
+  const q = (appState.gestionUsuarios.filtroTexto || '').trim().toLowerCase()
+
+  const pasaEstadoYOficina = (item) => {
+    const est = String(item.estado || 'Activo').toUpperCase()
+    if (filtroEstado === 'ACTIVO' && est !== 'ACTIVO') return false
+    if (filtroEstado === 'INACTIVO' && est !== 'INACTIVO') return false
+    if (
+      filtroOfi !== 'TODAS' &&
+      normalizarOficinaJS(item.oficina) !== normalizarOficinaJS(filtroOfi)
+    ) {
+      return false
+    }
+    return true
+  }
+
+  const pasaBusquedaUsuario = (u) => {
+    if (!q) return true
+    const blob =
+      `${u.idSupervisor || ''} ${u.nombre || ''} ${u.usuario || ''} ${u.rol || ''} ${u.oficina || ''}`.toLowerCase()
+    return blob.includes(q)
+  }
+
+  const pasaBusquedaPracticante = (p) => {
+    if (!q) return true
+    const blob =
+      `${p.idPracticante || ''} ${p.nombre || ''} ${p.usuario || ''} ${p.supervisorNombre || ''} ${p.supervisorId || ''} ${p.oficina || ''}`.toLowerCase()
+    return blob.includes(q)
+  }
+
+  const adminsFilt = adminsAll.filter(
+    (u) => pasaEstadoYOficina(u) && pasaBusquedaUsuario(u),
+  )
+  const otrosFilt = otrosAll.filter(
+    (u) => pasaEstadoYOficina(u) && pasaBusquedaUsuario(u),
+  )
+  const pracsFilt = pracsAll.filter(
+    (p) => pasaEstadoYOficina(p) && pasaBusquedaPracticante(p),
+  )
+
+  // Mostrar/ocultar los 3 bloques según selector de grupo
+  const bloqueA = document.getElementById('bloque-grupo-admins')
+  const bloqueO = document.getElementById('bloque-grupo-otros')
+  const bloqueP = document.getElementById('bloque-grupo-practicantes')
+
+  if (bloqueA) {
+    bloqueA.classList.toggle(
+      'hidden',
+      filtroGrupo !== 'TODOS' && filtroGrupo !== 'ADMINS',
+    )
+  }
+  if (bloqueO) {
+    bloqueO.classList.toggle(
+      'hidden',
+      filtroGrupo !== 'TODOS' && filtroGrupo !== 'OTROS',
+    )
+  }
+  if (bloqueP) {
+    bloqueP.classList.toggle(
+      'hidden',
+      filtroGrupo !== 'TODOS' && filtroGrupo !== 'PRACTICANTES',
+    )
+  }
+
+  const badgeA = document.getElementById('badge-count-admins')
+  const badgeO = document.getElementById('badge-count-otros')
+  const badgeP = document.getElementById('badge-count-practicantes')
+  if (badgeA) badgeA.textContent = adminsFilt.length
+  if (badgeO) badgeO.textContent = otrosFilt.length
+  if (badgeP) badgeP.textContent = pracsFilt.length
+
+  const colSpanAdmins = superActivo ? 7 : 6
+  const colSpanOtros = superActivo ? 8 : 7
+  const colSpanPracs = superActivo ? 8 : 7
+
+  // Render Grupo 1: Administradores
+  const tbodyAdmins = document.getElementById('tabla-usuarios-admins-body')
+  if (tbodyAdmins) {
+    if (adminsFilt.length === 0) {
+      tbodyAdmins.innerHTML = `<tr><td colspan="${colSpanAdmins}" style="text-align:center; padding:24px; color:var(--slate-400);">No se encontraron administradores con los filtros actuales.</td></tr>`
+    } else {
+      tbodyAdmins.innerHTML = adminsFilt
+        .map((u) => {
+          const idEsc = escaparAttrJS(u.idSupervisor)
+          const esActivo = u.estado === 'Activo'
+          const ofiTd = superActivo
+            ? `<td>${escaparHTMLUsuarios(u.oficina || '--')}</td>`
+            : ''
+          const btnToggle = u.esUsuarioActual
+            ? `<button type="button" class="btn-usr-action" disabled title="No puedes desactivar tu propia cuenta">Tu cuenta</button>`
+            : `<button type="button" class="btn-usr-action ${esActivo ? 'btn-usr-danger' : 'btn-usr-success'}" onclick="alternarEstadoUsuarioSupervisor('${idEsc}')">${esActivo ? 'Desactivar' : 'Reactivar'}</button>`
+          return `
+            <tr class="${esActivo ? '' : 'usuarios-row-inactivo'}">
+              <td><span class="usuarios-id-code">${escaparHTMLUsuarios(u.idSupervisor || '--')}</span></td>
+              <td>
+                <strong>${escaparHTMLUsuarios(u.nombre)}</strong>
+                ${u.esUsuarioActual ? '<span class="usuarios-self-tag">Tú</span>' : ''}
+              </td>
+              <td>${escaparHTMLUsuarios(u.usuario)}</td>
+              ${ofiTd}
+              <td class="text-center"><strong>${u.practicantesActivos || 0}</strong></td>
+              <td class="text-center">
+                <span class="usuarios-status-pill ${esActivo ? 'activo' : 'inactivo'}">${escaparHTMLUsuarios(u.estado)}</span>
+              </td>
+              <td class="text-right">
+                <div class="usuarios-actions-cell">
+                  <button type="button" class="btn-usr-action" onclick="abrirModalGestionUsuario('editar', '', '${idEsc}')">Editar</button>
+                  <button type="button" class="btn-usr-action" onclick="abrirModalResetPassword('${idEsc}')">Clave</button>
+                  ${btnToggle}
+                </div>
+              </td>
+            </tr>
+          `
+        })
+        .join('')
+    }
+  }
+
+  // Render Grupo 2: Otros Usuarios (Auxiliar, Ejecutivo, Supervisor)
+  const tbodyOtros = document.getElementById('tabla-usuarios-otros-body')
+  if (tbodyOtros) {
+    if (otrosFilt.length === 0) {
+      tbodyOtros.innerHTML = `<tr><td colspan="${colSpanOtros}" style="text-align:center; padding:24px; color:var(--slate-400);">No se encontraron supervisores u otros usuarios con los filtros actuales.</td></tr>`
+    } else {
+      tbodyOtros.innerHTML = otrosFilt
+        .map((u) => {
+          const idEsc = escaparAttrJS(u.idSupervisor)
+          const esActivo = u.estado === 'Activo'
+          const rolLower = String(u.rol || 'Supervisor').toLowerCase()
+          const claseRol = rolLower.includes('auxiliar')
+            ? 'rol-auxiliar'
+            : rolLower.includes('ejecutivo')
+              ? 'rol-ejecutivo'
+              : 'rol-supervisor'
+          const ofiTd = superActivo
+            ? `<td>${escaparHTMLUsuarios(u.oficina || '--')}</td>`
+            : ''
+          return `
+            <tr class="${esActivo ? '' : 'usuarios-row-inactivo'}">
+              <td><span class="usuarios-id-code">${escaparHTMLUsuarios(u.idSupervisor || '--')}</span></td>
+              <td><strong>${escaparHTMLUsuarios(u.nombre)}</strong></td>
+              <td>${escaparHTMLUsuarios(u.usuario)}</td>
+              <td class="text-center">
+                <span class="usuarios-rol-pill ${claseRol}">${escaparHTMLUsuarios(u.rol)}</span>
+              </td>
+              ${ofiTd}
+              <td class="text-center"><strong>${u.practicantesActivos || 0}</strong></td>
+              <td class="text-center">
+                <span class="usuarios-status-pill ${esActivo ? 'activo' : 'inactivo'}">${escaparHTMLUsuarios(u.estado)}</span>
+              </td>
+              <td class="text-right">
+                <div class="usuarios-actions-cell">
+                  <button type="button" class="btn-usr-action" onclick="abrirModalGestionUsuario('editar', '', '${idEsc}')">Editar</button>
+                  <button type="button" class="btn-usr-action" onclick="abrirModalResetPassword('${idEsc}')">Clave</button>
+                  <button type="button" class="btn-usr-action ${esActivo ? 'btn-usr-danger' : 'btn-usr-success'}" onclick="alternarEstadoUsuarioSupervisor('${idEsc}')">${esActivo ? 'Desactivar' : 'Reactivar'}</button>
+                </div>
+              </td>
+            </tr>
+          `
+        })
+        .join('')
+    }
+  }
+
+  // Render Grupo 3: Practicantes
+  const tbodyPracs = document.getElementById('tabla-usuarios-practicantes-body')
+  if (tbodyPracs) {
+    if (pracsFilt.length === 0) {
+      tbodyPracs.innerHTML = `<tr><td colspan="${colSpanPracs}" style="text-align:center; padding:24px; color:var(--slate-400);">No se encontraron practicantes con los filtros actuales.</td></tr>`
+    } else {
+      tbodyPracs.innerHTML = pracsFilt
+        .map((p) => {
+          const idEsc = escaparAttrJS(p.idPracticante)
+          const esActivo = p.estado === 'Activo'
+          const horario = `${p.horaEntrada || '--:--'} - ${p.horaSalida || '--:--'}`
+          const metaMin = Math.round((Number(p.horasObjetivoDiarias) || 4) * 60)
+          const ofiTd = superActivo
+            ? `<td>${escaparHTMLUsuarios(p.oficina || '--')}</td>`
+            : ''
+          return `
+            <tr class="${esActivo ? '' : 'usuarios-row-inactivo'}">
+              <td><span class="usuarios-id-code">${escaparHTMLUsuarios(p.idPracticante || '--')}</span></td>
+              <td><strong>${escaparHTMLUsuarios(p.nombre || p.usuario)}</strong></td>
+              <td><span class="card-supervisor-badge" style="font-size:0.75rem;">${escaparHTMLUsuarios(p.supervisorNombre || 'Sin asignar')}</span></td>
+              <td class="text-center" style="color:var(--slate-600); font-weight:600;">${escaparHTMLUsuarios(horario)}</td>
+              <td class="text-center"><strong>${formatearMinutos(metaMin)}</strong></td>
+              ${ofiTd}
+              <td class="text-center">
+                <span class="usuarios-status-pill ${esActivo ? 'activo' : 'inactivo'}">${escaparHTMLUsuarios(p.estado)}</span>
+              </td>
+              <td class="text-right">
+                <div class="usuarios-actions-cell">
+                  <button type="button" class="btn-usr-action" onclick="abrirModalGestionPracticante('editar', '${idEsc}')">Editar</button>
+                  <button type="button" class="btn-usr-action ${esActivo ? 'btn-usr-danger' : 'btn-usr-success'}" onclick="alternarEstadoPracticanteGestion('${idEsc}')">${esActivo ? 'Desactivar' : 'Reactivar'}</button>
+                </div>
+              </td>
+            </tr>
+          `
+        })
+        .join('')
+    }
+  }
+}
+
+function buscarUsuarioGestionPorId(idSupervisor) {
+  const todos = [
+    ...(appState.gestionUsuarios.administradores || []),
+    ...(appState.gestionUsuarios.otrosUsuarios || []),
+  ]
+  const target = String(idSupervisor || '')
+    .trim()
+    .toLowerCase()
+  return todos.find(
+    (u) =>
+      String(u.idSupervisor || '')
+        .trim()
+        .toLowerCase() === target,
+  )
+}
+
+function abrirModalGestionUsuario(
+  modo = 'crear',
+  rolPreseleccionado = 'Auxiliar',
+  idSupervisor = '',
+) {
+  const modal = document.getElementById('modal-gestion-usuario')
+  if (!modal) return
+
+  const superActivo = !!(appState.modoSuperAdmin && esElegibleSuperAdmin())
+  const inpModo = document.getElementById('usr-form-modo')
+  const inpId = document.getElementById('usr-form-id')
+  const inpNombre = document.getElementById('usr-form-nombre')
+  const inpUsuario = document.getElementById('usr-form-usuario')
+  const selRol = document.getElementById('usr-form-rol')
+  const selEstado = document.getElementById('usr-form-estado')
+  const inpOfi = document.getElementById('usr-form-oficina')
+  const passGroup = document.getElementById('usr-form-password-group')
+  const inpPass = document.getElementById('usr-form-password')
+  const warnBox = document.getElementById('usr-form-warning-equipo')
+  const titulo = document.getElementById('modal-usuario-titulo')
+  const subtitulo = document.getElementById('modal-usuario-subtitulo')
+
+  if (warnBox) {
+    warnBox.classList.add('hidden')
+    warnBox.textContent = ''
+  }
+
+  if (modo === 'editar') {
+    const usr = buscarUsuarioGestionPorId(idSupervisor)
+    if (!usr) {
+      mostrarToast('No se encontró el usuario seleccionado.', 'warning')
+      return
+    }
+    if (titulo) titulo.textContent = `Editar Usuario (${usr.idSupervisor})`
+    if (subtitulo)
+      subtitulo.textContent = 'Actualiza los datos, rol o estado del usuario.'
+    if (inpModo) inpModo.value = 'editar'
+    if (inpId) inpId.value = usr.idSupervisor
+    if (inpNombre) inpNombre.value = usr.nombre || ''
+    if (inpUsuario) inpUsuario.value = usr.usuario || ''
+    if (selRol) {
+      selRol.value = usr.rol || 'Supervisor'
+      selRol.disabled = !!usr.esUsuarioActual
+    }
+    if (selEstado) {
+      selEstado.value = usr.estado || 'Activo'
+      selEstado.disabled = !!usr.esUsuarioActual
+    }
+    if (inpOfi) {
+      inpOfi.value = usr.oficina || appState.supervisor?.oficina || ''
+      inpOfi.readOnly = !superActivo
+    }
+    if (passGroup) passGroup.classList.add('hidden')
+    if (inpPass) {
+      inpPass.value = ''
+      inpPass.required = false
+    }
+
+    if (usr.practicantesActivos > 0 && warnBox) {
+      warnBox.textContent = `Nota: este usuario tiene actualmente ${usr.practicantesActivos} ${usr.practicantesActivos === 1 ? 'practicante activo asignado' : 'practicantes activos asignados'}. Si lo desactivas, recuerda reasignar a su equipo.`
+      warnBox.classList.remove('hidden')
+    }
+  } else {
+    if (titulo) titulo.textContent = 'Nuevo Usuario'
+    if (subtitulo)
+      subtitulo.textContent =
+        'Crea un usuario con contraseña cifrada en SHA-256.'
+    if (inpModo) inpModo.value = 'crear'
+    if (inpId) inpId.value = ''
+    if (inpNombre) inpNombre.value = ''
+    if (inpUsuario) inpUsuario.value = ''
+    if (selRol) {
+      selRol.value = rolPreseleccionado || 'Auxiliar'
+      selRol.disabled = false
+    }
+    if (selEstado) {
+      selEstado.value = 'Activo'
+      selEstado.disabled = false
+    }
+    if (inpOfi) {
+      const ofiFiltro =
+        superActivo &&
+        appState.gestionUsuarios.filtroOficina &&
+        appState.gestionUsuarios.filtroOficina !== 'TODAS'
+          ? appState.gestionUsuarios.filtroOficina
+          : appState.supervisor?.oficina || ''
+      inpOfi.value = ofiFiltro
+      inpOfi.readOnly = !superActivo
+    }
+    if (passGroup) passGroup.classList.remove('hidden')
+    if (inpPass) {
+      inpPass.value = ''
+      inpPass.required = true
+    }
+  }
+
+  modal.classList.remove('hidden')
+  if (inpNombre) inpNombre.focus()
+}
+
+function cerrarModalGestionUsuario() {
+  const modal = document.getElementById('modal-gestion-usuario')
+  if (modal) modal.classList.add('hidden')
+}
+
+async function guardarUsuarioSupervisor(e) {
+  e.preventDefault()
+
+  const modo = document.getElementById('usr-form-modo').value
+  const idSupervisor = document.getElementById('usr-form-id').value.trim()
+  const nombre = document.getElementById('usr-form-nombre').value.trim()
+  const usuarioCampo = document.getElementById('usr-form-usuario').value.trim()
+  const rol = document.getElementById('usr-form-rol').value
+  const estado = document.getElementById('usr-form-estado').value
+  const oficina = document.getElementById('usr-form-oficina').value.trim()
+  const contrasena = document.getElementById('usr-form-password').value.trim()
+  const btn = document.getElementById('btn-guardar-usuario')
+
+  if (!nombre || !usuarioCampo) {
+    mostrarToast('Nombre completo y usuario/cargo son obligatorios.', 'warning')
+    return
+  }
+  if (modo === 'crear' && contrasena.length < 6) {
+    mostrarToast(
+      'La contraseña inicial debe tener al menos 6 caracteres.',
+      'warning',
+    )
+    return
+  }
+
+  if (btn) {
+    btn.disabled = true
+    btn.textContent = 'Guardando...'
+  }
+
+  try {
+    const res = await llamarAppsScript(
+      {
+        accion: 'guardar_usuario_supervisor',
+        modo: modo,
+        idSupervisor: idSupervisor,
+        nombre: nombre,
+        usuarioCampo: usuarioCampo,
+        rol: rol,
+        estado: estado,
+        oficina: oficina,
+        contrasena: contrasena,
+        registradoPor: obtenerIdentificadorSupervisorActual(),
+      },
+      true,
+    )
+
+    mostrarToast(res.mensaje || 'Usuario guardado correctamente.', 'success')
+    cerrarModalGestionUsuario()
+    await cargarGestionUsuarios(true)
+    recargarDatos({ silencioso: true, sinLoading: true }).catch(() => {})
+    cargarListaSupervisores().catch(() => {})
+  } catch (err) {
+    mostrarToast(err.message || 'No se pudo guardar el usuario.', 'error')
+  } finally {
+    if (btn) {
+      btn.disabled = false
+      btn.textContent = 'Guardar Usuario'
+    }
+  }
+}
+
+async function alternarEstadoUsuarioSupervisor(idSupervisor) {
+  const usr = buscarUsuarioGestionPorId(idSupervisor)
+  if (!usr) return
+  if (usr.esUsuarioActual) {
+    mostrarToast('No puedes desactivar tu propia cuenta.', 'warning')
+    return
+  }
+
+  const nuevoEstado = usr.estado === 'Activo' ? 'Inactivo' : 'Activo'
+  let msgConfirm =
+    nuevoEstado === 'Inactivo'
+      ? `¿Desactivar a "${usr.nombre}" (${usr.idSupervisor})? No podrá iniciar sesión hasta que lo reactives.`
+      : `¿Reactivar la cuenta de "${usr.nombre}" (${usr.idSupervisor})?`
+
+  if (nuevoEstado === 'Inactivo' && usr.practicantesActivos > 0) {
+    msgConfirm += `\n\nAtención: tiene ${usr.practicantesActivos} practicante(s) activo(s) asignado(s). Recuerda reasignarlos después.`
+  }
+
+  if (!confirm(msgConfirm)) return
+
+  try {
+    const res = await llamarAppsScript(
+      {
+        accion: 'guardar_usuario_supervisor',
+        modo: 'editar',
+        idSupervisor: usr.idSupervisor,
+        nombre: usr.nombre,
+        usuarioCampo: usr.usuario,
+        rol: usr.rol,
+        estado: nuevoEstado,
+        oficina: usr.oficina,
+        registradoPor: obtenerIdentificadorSupervisorActual(),
+      },
+      true,
+    )
+    mostrarToast(
+      res.mensaje || `Estado actualizado a ${nuevoEstado}.`,
+      'success',
+    )
+    await cargarGestionUsuarios(true)
+    recargarDatos({ silencioso: true, sinLoading: true }).catch(() => {})
+    cargarListaSupervisores().catch(() => {})
+  } catch (err) {
+    mostrarToast(err.message || 'No se pudo cambiar el estado.', 'error')
+  }
+}
+
+function abrirModalResetPassword(idSupervisor) {
+  const usr = buscarUsuarioGestionPorId(idSupervisor)
+  if (!usr) {
+    mostrarToast('Usuario no encontrado.', 'warning')
+    return
+  }
+
+  const modal = document.getElementById('modal-reset-password')
+  if (!modal) return
+
+  document.getElementById('reset-pass-id').value = usr.idSupervisor
+  document.getElementById('reset-pass-desc').textContent =
+    `Nueva contraseña para ${usr.nombre} (${usr.usuario} • ${usr.idSupervisor}). Se guardará hasheada con SHA-256.`
+  document.getElementById('reset-pass-nueva').value = ''
+  document.getElementById('reset-pass-confirmar').value = ''
+  const errEl = document.getElementById('reset-pass-error')
+  if (errEl) errEl.classList.add('hidden')
+
+  modal.classList.remove('hidden')
+  document.getElementById('reset-pass-nueva').focus()
+}
+
+function cerrarModalResetPassword() {
+  const modal = document.getElementById('modal-reset-password')
+  if (modal) modal.classList.add('hidden')
+}
+
+async function ejecutarResetPasswordUsuario(e) {
+  e.preventDefault()
+
+  const idObjetivo = document.getElementById('reset-pass-id').value.trim()
+  const nueva = document.getElementById('reset-pass-nueva').value.trim()
+  const confirmar = document.getElementById('reset-pass-confirmar').value.trim()
+  const errEl = document.getElementById('reset-pass-error')
+  const btn = document.getElementById('btn-confirmar-reset-pass')
+
+  if (nueva.length < 6) {
+    mostrarToast('La contraseña debe tener al menos 6 caracteres.', 'warning')
+    return
+  }
+  if (nueva !== confirmar) {
+    if (errEl) errEl.classList.remove('hidden')
+    return
+  }
+  if (errEl) errEl.classList.add('hidden')
+
+  if (btn) {
+    btn.disabled = true
+    btn.textContent = 'Guardando...'
+  }
+
+  try {
+    const res = await llamarAppsScript(
+      {
+        accion: 'resetear_contrasena_usuario',
+        idSupervisorObjetivo: idObjetivo,
+        nuevaContrasena: nueva,
+        registradoPor: obtenerIdentificadorSupervisorActual(),
+      },
+      true,
+    )
+    mostrarToast(res.mensaje || 'Contraseña restablecida.', 'success')
+    cerrarModalResetPassword()
+  } catch (err) {
+    mostrarToast(
+      err.message || 'No se pudo restablecer la contraseña.',
+      'error',
+    )
+  } finally {
+    if (btn) {
+      btn.disabled = false
+      btn.textContent = 'Restablecer Clave'
+    }
+  }
+}
+
+function poblarSelectSupervisorModalPracticante(valorSeleccionado = '') {
+  const selSup = document.getElementById('prac-form-supervisor')
+  const inpOfi = document.getElementById('prac-form-oficina')
+  if (!selSup) return
+
+  const ofiNorm = normalizarOficinaJS(
+    inpOfi ? inpOfi.value : appState.supervisor?.oficina || '',
+  )
+  const todosSups = [
+    ...(appState.gestionUsuarios.administradores || []),
+    ...(appState.gestionUsuarios.otrosUsuarios || []),
+  ]
+
+  const candidatos = todosSups.filter((u) => {
+    const activoOMismo =
+      u.estado === 'Activo' ||
+      (valorSeleccionado &&
+        String(u.idSupervisor || '').toLowerCase() ===
+          String(valorSeleccionado).toLowerCase())
+    if (!activoOMismo) return false
+    if (ofiNorm && normalizarOficinaJS(u.oficina) !== ofiNorm) return false
+    return true
+  })
+
+  let html = '<option value="">Seleccionar supervisor...</option>'
+  candidatos.forEach((u) => {
+    const val = escaparHTMLUsuarios(u.idSupervisor)
+    const lbl = escaparHTMLUsuarios(
+      `${u.nombre} (${u.usuario} • ${u.rol})${u.estado !== 'Activo' ? ' [Inactivo]' : ''}`,
+    )
+    html += `<option value="${val}">${lbl}</option>`
+  })
+  selSup.innerHTML = html
+
+  const valorObjetivo = valorSeleccionado || selSup.value
+  if (
+    valorObjetivo &&
+    candidatos.some(
+      (u) =>
+        String(u.idSupervisor || '').toLowerCase() ===
+        String(valorObjetivo).toLowerCase(),
+    )
+  ) {
+    const exact = candidatos.find(
+      (u) =>
+        String(u.idSupervisor || '').toLowerCase() ===
+        String(valorObjetivo).toLowerCase(),
+    )
+    selSup.value = exact.idSupervisor
+  }
+}
+
+function autoCalcularMetaPracticante() {
+  const ent = document.getElementById('prac-form-entrada')?.value || ''
+  const sal = document.getElementById('prac-form-salida')?.value || ''
+  const metaInp = document.getElementById('prac-form-meta')
+  if (!ent || !sal || !metaInp) return
+  const diffMin = calcularMinutosEntreHoras(sal, ent)
+  if (diffMin > 0) {
+    metaInp.value = Math.round((diffMin / 60) * 100) / 100
+  }
+}
+
+function abrirModalGestionPracticante(modo = 'crear', idPracticante = '') {
+  const modal = document.getElementById('modal-gestion-practicante')
+  if (!modal) return
+
+  const superActivo = !!(appState.modoSuperAdmin && esElegibleSuperAdmin())
+  const inpModo = document.getElementById('prac-form-modo')
+  const inpId = document.getElementById('prac-form-id')
+  const inpNombre = document.getElementById('prac-form-nombre')
+  const inpOfi = document.getElementById('prac-form-oficina')
+  const inpEnt = document.getElementById('prac-form-entrada')
+  const inpSal = document.getElementById('prac-form-salida')
+  const inpMeta = document.getElementById('prac-form-meta')
+  const selEstado = document.getElementById('prac-form-estado')
+  const titulo = document.getElementById('modal-practicante-titulo')
+  const subtitulo = document.getElementById('modal-practicante-subtitulo')
+
+  if (modo === 'editar') {
+    const prac = (appState.gestionUsuarios.practicantes || []).find(
+      (p) =>
+        String(p.idPracticante || '')
+          .trim()
+          .toLowerCase() ===
+        String(idPracticante || '')
+          .trim()
+          .toLowerCase(),
+    )
+    if (!prac) {
+      mostrarToast('Practicante no encontrado.', 'warning')
+      return
+    }
+    if (titulo)
+      titulo.textContent = `Editar Practicante (${prac.idPracticante})`
+    if (subtitulo)
+      subtitulo.textContent =
+        'Reasigna supervisor, actualiza horario oficial o cambia el estado.'
+    if (inpModo) inpModo.value = 'editar'
+    if (inpId) inpId.value = prac.idPracticante
+    if (inpNombre) inpNombre.value = prac.nombre || prac.usuario || ''
+    if (inpOfi) {
+      inpOfi.value = prac.oficina || appState.supervisor?.oficina || ''
+      inpOfi.readOnly = !superActivo
+    }
+    if (inpEnt) inpEnt.value = prac.horaEntrada || '08:00'
+    if (inpSal) inpSal.value = prac.horaSalida || '12:30'
+    if (inpMeta) inpMeta.value = prac.horasObjetivoDiarias || 4.5
+    if (selEstado) selEstado.value = prac.estado || 'Activo'
+    poblarSelectSupervisorModalPracticante(
+      prac.supervisorId || prac.supervisorAsignado || '',
+    )
+  } else {
+    if (titulo) titulo.textContent = 'Nuevo Practicante'
+    if (subtitulo)
+      subtitulo.textContent =
+        'Registra un nuevo practicante con su supervisor y horario oficial.'
+    if (inpModo) inpModo.value = 'crear'
+    if (inpId) inpId.value = ''
+    if (inpNombre) inpNombre.value = ''
+    if (inpOfi) {
+      const ofiFiltro =
+        superActivo &&
+        appState.gestionUsuarios.filtroOficina &&
+        appState.gestionUsuarios.filtroOficina !== 'TODAS'
+          ? appState.gestionUsuarios.filtroOficina
+          : appState.supervisor?.oficina || ''
+      inpOfi.value = ofiFiltro
+      inpOfi.readOnly = !superActivo
+    }
+    if (inpEnt) inpEnt.value = '08:00'
+    if (inpSal) inpSal.value = '12:30'
+    if (inpMeta) inpMeta.value = '4.5'
+    if (selEstado) selEstado.value = 'Activo'
+    poblarSelectSupervisorModalPracticante('')
+  }
+
+  modal.classList.remove('hidden')
+  if (inpNombre) inpNombre.focus()
+}
+
+function cerrarModalGestionPracticante() {
+  const modal = document.getElementById('modal-gestion-practicante')
+  if (modal) modal.classList.add('hidden')
+}
+
+async function guardarPracticanteGestion(e) {
+  e.preventDefault()
+
+  const modo = document.getElementById('prac-form-modo').value
+  const idPracticante = document.getElementById('prac-form-id').value.trim()
+  const nombre = document.getElementById('prac-form-nombre').value.trim()
+  const oficina = document.getElementById('prac-form-oficina').value.trim()
+  const supervisorAsignado = document
+    .getElementById('prac-form-supervisor')
+    .value.trim()
+  const horaEntrada = document.getElementById('prac-form-entrada').value.trim()
+  const horaSalida = document.getElementById('prac-form-salida').value.trim()
+  const horasObjetivoDiarias = parseFloat(
+    document.getElementById('prac-form-meta').value,
+  )
+  const estado = document.getElementById('prac-form-estado').value
+  const btn = document.getElementById('btn-guardar-practicante')
+
+  if (!nombre || !supervisorAsignado || !horaEntrada || !horaSalida) {
+    mostrarToast('Completa todos los campos obligatorios.', 'warning')
+    return
+  }
+
+  if (calcularMinutosEntreHoras(horaSalida, horaEntrada) <= 0) {
+    mostrarToast(
+      'La hora de salida debe ser posterior a la hora de entrada.',
+      'error',
+    )
+    return
+  }
+
+  if (btn) {
+    btn.disabled = true
+    btn.textContent = 'Guardando...'
+  }
+
+  try {
+    const res = await llamarAppsScript(
+      {
+        accion: 'guardar_practicante',
+        modo: modo,
+        idPracticante: idPracticante,
+        nombre: nombre,
+        oficina: oficina,
+        supervisorAsignado: supervisorAsignado,
+        horaEntrada: horaEntrada,
+        horaSalida: horaSalida,
+        horasObjetivoDiarias: horasObjetivoDiarias,
+        estado: estado,
+        registradoPor: obtenerIdentificadorSupervisorActual(),
+      },
+      true,
+    )
+
+    mostrarToast(
+      res.mensaje || 'Practicante guardado correctamente.',
+      'success',
+    )
+    cerrarModalGestionPracticante()
+    await cargarGestionUsuarios(true)
+    recargarDatos({ silencioso: true, sinLoading: true }).catch(() => {})
+  } catch (err) {
+    mostrarToast(err.message || 'No se pudo guardar el practicante.', 'error')
+  } finally {
+    if (btn) {
+      btn.disabled = false
+      btn.textContent = 'Guardar Practicante'
+    }
+  }
+}
+
+async function alternarEstadoPracticanteGestion(idPracticante) {
+  const prac = (appState.gestionUsuarios.practicantes || []).find(
+    (p) =>
+      String(p.idPracticante || '')
+        .trim()
+        .toLowerCase() ===
+      String(idPracticante || '')
+        .trim()
+        .toLowerCase(),
+  )
+  if (!prac) return
+
+  const nuevoEstado = prac.estado === 'Activo' ? 'Inactivo' : 'Activo'
+  const msgConfirm =
+    nuevoEstado === 'Inactivo'
+      ? `¿Desactivar a "${prac.nombre}" (${prac.idPracticante})? Su historial de asistencias se conservará intacto.`
+      : `¿Reactivar a "${prac.nombre}" (${prac.idPracticante})?`
+
+  if (!confirm(msgConfirm)) return
+
+  try {
+    const res = await llamarAppsScript(
+      {
+        accion: 'guardar_practicante',
+        modo: 'editar',
+        idPracticante: prac.idPracticante,
+        nombre: prac.nombre || prac.usuario,
+        oficina: prac.oficina,
+        supervisorAsignado: prac.supervisorId || prac.supervisorAsignado,
+        horaEntrada: prac.horaEntrada || '08:00',
+        horaSalida: prac.horaSalida || '12:30',
+        horasObjetivoDiarias: prac.horasObjetivoDiarias || 4.5,
+        estado: nuevoEstado,
+        registradoPor: obtenerIdentificadorSupervisorActual(),
+      },
+      true,
+    )
+    mostrarToast(
+      res.mensaje || `Estado actualizado a ${nuevoEstado}.`,
+      'success',
+    )
+    await cargarGestionUsuarios(true)
+    recargarDatos({ silencioso: true, sinLoading: true }).catch(() => {})
+  } catch (err) {
+    mostrarToast(
+      err.message || 'No se pudo cambiar el estado del practicante.',
+      'error',
+    )
   }
 }

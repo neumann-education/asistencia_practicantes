@@ -1344,6 +1344,11 @@ body {
   color: #9a3412;
   border-color: #f97316;
 }
+.cell-incident {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
 .cell-current {
   background: var(--primary-light);
   color: var(--brand-midnight);
@@ -1411,6 +1416,54 @@ body {
   background-color: #fee2e2;
   color: #b91c1c;
   border-color: #fca5a5;
+}
+
+/* Sin registro (días pasados sin entrada/salida) */
+.tag-puntualidad.tag-sin-registro {
+  background-color: var(--slate-100);
+  color: var(--slate-500);
+  border: 1px dashed var(--slate-300);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Tags convertidos en botón interactivo en Reporte Semanal (Puntualidad y Horas) */
+button.tag-btn-interactivo {
+  font-family: inherit;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition:
+    transform 0.14s ease,
+    box-shadow 0.14s ease,
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    filter 0.14s ease;
+}
+
+button.tag-btn-interactivo:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.12);
+  filter: brightness(0.97);
+}
+
+button.tag-btn-interactivo:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+button.tag-btn-interactivo:focus-visible {
+  outline: 2px solid var(--brand-morado);
+  outline-offset: 2px;
+}
+
+button.tag-sin-registro.tag-btn-interactivo:hover {
+  background-color: #f4ecf8;
+  color: var(--brand-morado);
+  border-color: var(--brand-morado);
+  border-style: solid;
+  filter: none;
 }
 
 /* Tiempo cumplido / no cumplido */
@@ -1895,6 +1948,29 @@ body {
   margin-left: 6px;
   box-shadow: 0 1px 3px rgba(75, 0, 130, 0.3);
   text-transform: uppercase;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  white-space: nowrap;
+}
+
+.badge-role-admin.super-admin-activo {
+  background: linear-gradient(135deg, #b45309, #f59e0b);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(245, 158, 11, 0.45);
+}
+
+.badge-role-usuario {
+  background: var(--slate-100);
+  color: var(--slate-600);
+  border: 1px solid var(--slate-200);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  margin-left: 6px;
+  white-space: nowrap;
 }
 
 .admin-filter-bar {
@@ -1937,6 +2013,106 @@ body {
   color: var(--slate-800);
   border-color: var(--slate-300);
   background-color: var(--slate-50);
+}
+
+/* Dropdown personalizado de Filtro de Supervisores */
+.sup-dropdown-container {
+  position: relative;
+}
+
+.sup-dropdown-trigger {
+  min-width: 250px;
+  max-width: 340px;
+  justify-content: space-between;
+  padding: 6px 11px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--slate-800);
+  background: var(--slate-50);
+  border: 1px solid var(--slate-300);
+  border-radius: var(--radius-sm);
+}
+
+.sup-dropdown-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.sup-dropdown-menu {
+  min-width: 300px;
+  max-width: 400px;
+  max-height: 310px;
+  z-index: 320;
+}
+
+.sup-dropdown-item-left {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sup-dropdown-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sup-dropdown-item-office {
+  font-size: 0.74rem;
+  font-weight: 400;
+  color: var(--slate-500);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.custom-dropdown-item.sup-has-practicantes {
+  font-weight: 700;
+  color: var(--slate-900);
+}
+
+.custom-dropdown-item.sup-has-practicantes .sup-dropdown-item-name {
+  font-weight: 700;
+}
+
+.custom-dropdown-item.sup-no-practicantes {
+  font-weight: 400;
+  color: var(--slate-400);
+}
+
+.custom-dropdown-item.sup-no-practicantes .sup-dropdown-item-office {
+  color: var(--slate-400);
+}
+
+.custom-dropdown-item.sup-no-practicantes:hover {
+  color: var(--slate-600);
+}
+
+.sup-dropdown-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sup-count-pill {
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: #f3e8ff;
+  color: var(--brand-morado, #7c3aed);
+  border: 1px solid #e9d5ff;
+  line-height: 1.35;
+}
+
+.custom-dropdown-item.active .sup-count-pill {
+  background: var(--brand-morado, #7c3aed);
+  color: #ffffff;
+  border-color: var(--brand-morado, #7c3aed);
 }
 
 .search-input-box-sm {
@@ -2148,16 +2324,33 @@ body {
 
 .cal-controls-toolbar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
   background: #ffffff;
   border: 1px solid var(--slate-200);
   border-radius: var(--radius-lg);
-  padding: 12px 18px;
+  padding: 14px 18px;
   margin-bottom: 20px;
-  flex-wrap: wrap;
   box-shadow: var(--shadow-sm);
+}
+
+.cal-range-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--slate-100);
+}
+
+.cal-filters-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 
 .cal-toolbar-left {
@@ -2489,7 +2682,7 @@ body {
   border-color: var(--brand-morado, #7c3aed) !important;
   box-shadow: 0 4px 16px rgba(124, 58, 237, 0.16) !important;
   transform: translateY(-1px);
-  z-index: 20;
+  z-index: 40;
 }
 
 .cal-day-cell.selected-day {
@@ -2598,14 +2791,35 @@ body {
   min-width: 185px;
   max-width: 230px;
   pointer-events: none;
+  cursor: default;
+  user-select: text;
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 0.16s ease,
-    transform 0.16s ease;
+    opacity 0.16s ease 0.08s,
+    transform 0.16s ease 0.08s,
+    visibility 0s linear 0.24s;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Puente invisible entre la celda del día y el tooltip para mantener :hover al cruzar */
+.cal-cloud-tooltip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background: transparent;
+}
+
+.cal-cloud-tooltip.pos-bottom::before {
+  top: -10px;
+}
+
+.cal-cloud-tooltip.pos-top::before {
+  bottom: -10px;
 }
 
 .cal-cloud-tooltip.pos-bottom {
@@ -2643,9 +2857,15 @@ body {
   transform: translateY(4px);
 }
 
-.cal-day-cell.has-data:hover .cal-cloud-tooltip {
+.cal-day-cell.has-data:hover .cal-cloud-tooltip,
+.cal-day-cell.has-data .cal-cloud-tooltip:hover {
   opacity: 1;
   visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 0.16s ease 0s,
+    transform 0.16s ease 0s,
+    visibility 0s linear 0s;
 }
 
 .cal-day-cell.has-data:hover .cal-cloud-tooltip.align-center {
@@ -3627,4 +3847,737 @@ body {
   background: #dbeafe;
   border-color: #60a5fa;
   color: #1e40af;
+}
+
+/* =========================================================================
+   MEJORAS CALENDARIO: RANGO DE FECHAS, AGRUPACIÓN LATERAL Y TABLA RESUMEN
+   ========================================================================= */
+
+.cal-range-inputs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cal-date-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cal-date-sub-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--slate-500);
+}
+
+.cal-date-input {
+  width: auto;
+  min-width: 138px;
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--slate-700);
+  border-radius: var(--radius-sm);
+}
+
+.cal-date-sep {
+  color: var(--slate-400);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.cal-presets-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cal-preset-btn {
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  color: var(--slate-600);
+  padding: 5px 11px;
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.cal-preset-btn:hover {
+  background: var(--primary-light);
+  border-color: #d8b4fe;
+  color: var(--primary);
+}
+
+.cal-preset-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(75, 0, 130, 0.22);
+}
+
+/* Indicador de Drill-down activo */
+.cal-drilldown-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #ede9fe;
+  border: 1px solid #c4b5fd;
+  color: var(--primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+}
+
+.cal-drilldown-clear {
+  background: transparent;
+  border: none;
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.cal-drilldown-clear:hover {
+  color: var(--danger);
+}
+
+/* Resaltado de Rango de Fechas en la Grilla del Calendario */
+.cal-day-cell.in-range {
+  background: #faf5ff;
+  border-color: #d8b4fe;
+}
+
+.cal-day-cell.range-start,
+.cal-day-cell.range-end {
+  background: #f3e8ff;
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px rgba(75, 0, 130, 0.2);
+}
+
+.cal-day-cell.out-of-range {
+  opacity: 0.42;
+}
+
+/* Panel Lateral: Botón volver al periodo + Controles de Agrupación y Orden */
+.side-panel-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-side-clear-day {
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  color: var(--slate-600);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-side-clear-day:hover {
+  background: #fee2e2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.side-table-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.side-controls-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.side-control-select {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--slate-700);
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--slate-50);
+  cursor: pointer;
+}
+
+/* Bloques Agrupados Colapsables en Panel Lateral */
+.side-group-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.side-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: left;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.side-group-header:hover {
+  background: var(--primary-light);
+  border-color: #d8b4fe;
+}
+
+.side-group-header-left,
+.side-group-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.side-group-chevron {
+  font-size: 0.78rem;
+  color: var(--slate-500);
+  width: 12px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.side-group-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--slate-800);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-group-hours {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: #ffffff;
+  border: 1px solid #e9d5ff;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
+.side-group-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--slate-600);
+  background: #ffffff;
+  border: 1px solid var(--slate-200);
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  min-width: 24px;
+  text-align: center;
+}
+
+.side-group-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.side-group-dot.dot-verde {
+  background: #10b981;
+}
+.side-group-dot.dot-naranja {
+  background: #f59e0b;
+}
+.side-group-dot.dot-rojo {
+  background: #ef4444;
+}
+.side-group-dot.dot-morado {
+  background: var(--primary);
+}
+.side-group-dot.dot-azul {
+  background: #2563eb;
+}
+.side-group-dot.dot-gris {
+  background: var(--slate-400);
+}
+
+.side-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 4px;
+}
+
+/* =========================================================================
+   TABLA RESUMEN CONSOLIDADA POR PRACTICANTE (DEBAJO DEL CALENDARIO)
+   ========================================================================= */
+.cal-summary-card {
+  margin-top: 22px;
+  overflow: hidden;
+}
+
+.cal-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.cal-summary-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cal-summary-period-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--primary-light);
+  border: 1px solid #e9d5ff;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+}
+
+.cal-summary-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cal-summary-days-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--slate-600);
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  padding: 4px 11px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
+.cal-summary-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.cal-summary-table .text-center {
+  text-align: center;
+}
+
+.cal-summary-table th.sortable-th {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.cal-summary-table th.sortable-th:hover {
+  background-color: var(--primary-light);
+  color: var(--primary);
+}
+
+.cal-summary-table th.sortable-th.sort-active {
+  color: var(--primary);
+  background-color: #faf5ff;
+}
+
+.cal-summary-table .sort-indicator {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 0.68rem;
+  opacity: 0.45;
+}
+
+.cal-summary-table th.sortable-th.sort-active .sort-indicator {
+  opacity: 1;
+  color: var(--primary);
+}
+
+.cal-summary-row {
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.cal-summary-row:hover {
+  background-color: #faf5ff !important;
+}
+
+.cal-summary-row.row-drilldown-active {
+  background-color: #f3e8ff !important;
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.cal-summary-row.row-drilldown-dimmed {
+  opacity: 0.58;
+}
+
+.cal-summary-row.row-drilldown-dimmed:hover {
+  opacity: 0.92;
+}
+
+.cal-sum-prac-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cal-sum-prac-sub {
+  font-size: 0.72rem;
+  color: var(--slate-400);
+  margin-top: 2px;
+}
+
+.cal-sum-focus-tag {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+  background: var(--primary);
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+}
+
+.cal-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-count-verde {
+  background: #ecfdf5;
+  color: #059669;
+  border: 1px solid #a7f3d0;
+}
+
+.pill-count-rojo {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+}
+
+.pill-count-rojo-fuerte {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.pill-count-morado {
+  background: #f4ecf8;
+  color: var(--primary);
+  border: 1px solid #e9d5ff;
+}
+
+.pill-count-cero {
+  background: var(--slate-50);
+  color: var(--slate-400);
+  border: 1px solid var(--slate-200);
+  font-weight: 600;
+}
+
+.cal-count-hint {
+  font-size: 0.68rem;
+  color: #d97706;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.cal-sum-sub-tag {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--primary);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.cal-summary-total-row td {
+  background: var(--slate-50);
+  border-top: 2px solid var(--slate-200);
+  color: var(--slate-800);
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+@media (max-width: 640px) {
+  .side-controls-row {
+    grid-template-columns: 1fr;
+  }
+  .cal-date-input {
+    min-width: 124px;
+  }
+}
+
+
+/* ========================================================
+   GESTIÓN DE USUARIOS Y PRACTICANTES (ADMINISTRADOR)
+   ======================================================== */
+
+.usuarios-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usuarios-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #ffffff;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.usuarios-toolbar-left,
+.usuarios-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.usuarios-search-box {
+  min-width: 260px;
+}
+
+.usuarios-group-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.usuarios-loading-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  margin-bottom: 16px;
+  background: #ffffff;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-lg);
+  color: var(--slate-500);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.usuarios-group-card {
+  margin-bottom: 20px;
+}
+
+.usuarios-group-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usuarios-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: #f4ecf8;
+  color: var(--brand-morado);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.usuarios-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.usuarios-table th.text-right,
+.usuarios-table td.text-right {
+  text-align: right;
+}
+
+.usuarios-id-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--slate-600);
+  background: var(--slate-100);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.usuarios-self-tag {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: #ede9fe;
+  color: var(--brand-morado);
+  vertical-align: middle;
+}
+
+.usuarios-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.usuarios-status-pill.activo {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.usuarios-status-pill.inactivo {
+  background: var(--slate-100);
+  color: var(--slate-500);
+  border: 1px solid var(--slate-300);
+}
+
+.usuarios-row-inactivo {
+  opacity: 0.72;
+}
+
+.usuarios-rol-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.usuarios-rol-pill.rol-auxiliar {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.usuarios-rol-pill.rol-ejecutivo {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.usuarios-rol-pill.rol-supervisor {
+  background: var(--slate-100);
+  color: var(--slate-700);
+  border: 1px solid var(--slate-200);
+}
+
+.usuarios-actions-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.btn-usr-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: #ffffff;
+  color: var(--slate-700);
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.btn-usr-action:hover {
+  border-color: var(--brand-morado);
+  color: var(--brand-morado);
+  background: #faf5ff;
+}
+
+.btn-usr-action.btn-usr-danger:hover {
+  border-color: #fca5a5;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.btn-usr-action.btn-usr-success:hover {
+  border-color: #86efac;
+  color: #15803d;
+  background: #f0fdf4;
+}
+
+.btn-usr-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.modal-form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form-hint-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  color: var(--slate-500);
+  line-height: 1.35;
+}
+
+@media (max-width: 720px) {
+  .usuarios-search-box {
+    min-width: 100%;
+  }
+  .modal-form-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
